@@ -207,6 +207,12 @@ function M.parse_uri(input)
     end
     authority = input:sub(1, colon - 1)
     path = input:sub(colon + 1)
+    -- Support [user@]host:port:/path (and [user@][::1]:port:/path) shorthand
+    local port_str, rest_path = path:match("^(%d+):(.+)$")
+    if port_str and not authority:find("#", 1, true) then
+      authority = authority .. ":" .. port_str
+      path = rest_path
+    end
     -- Support host#port:/path shorthand
     local hash_host, hash_port = authority:match("^(.-)#(%d+)$")
     if hash_host then
@@ -1093,6 +1099,9 @@ local function on_buf_read(ev)
   }
   vim.bo[bufnr].modified = false
 
+  pcall(function() require("config.remote_hosts").record(spec) end)
+  pcall(function() require("config.recent").record_remote(spec) end)
+
   -- Detect filetype for syntax highlighting without invoking untrusted LSPs
   -- (trust.is_trusted returns false for all `rustim-ssh://` URIs).
   local ft = vim.filetype.match({ buf = bufnr, filename = spec.path })
@@ -1192,6 +1201,8 @@ local function on_buf_write(ev)
     root_confirmed = meta.root_confirmed,
   }
   vim.bo[bufnr].modified = false
+  pcall(function() require("config.remote_hosts").record(spec) end)
+  pcall(function() require("config.recent").record_remote(spec) end)
   local suffix = route == "user" and "" or (" [" .. route .. "]")
   vim.notify(string.format("rustim remote%s: wrote %s:%s (%d bytes)", suffix, spec.host, spec.path, #data))
 end
@@ -1518,6 +1529,7 @@ function M.open_shell(host_arg)
     vim.notify("rustim RemoteShell: " .. err, vim.log.levels.ERROR)
     return
   end
+  pcall(function() require("config.remote_hosts").record(spec) end)
   local nonce = random_hex(16)
   local script = M._shell_bootstrap(nonce)
   -- Single-line, alphanumeric+backslash-only bootstrap safe across sh/bash/zsh/fish/csh/tcsh.
@@ -1538,17 +1550,36 @@ function M.open_shell(host_arg)
   vim.cmd("startinsert")
 end
 
+--- Parse a browse target (`user@host`, `user@host:port`, `user@host:/dir`,
+--- `user@host#port:/dir`, or `rustim-ssh://...`).
+---@param input string
+---@return table|nil, string|nil
+local function parse_browse_target(input)
+  if type(input) ~= "string" or input == "" then
+    return nil, "empty remote target"
+  end
+  if vim.startswith(input, SCHEME) then
+    return M.parse_uri(input)
+  end
+  if input:match("^[^:]+:%d+$") or input:match("^%[[^%]]+%]:%d+$") then
+    local spec, err = M.parse_host(input)
+    if spec then spec.path = "." end
+    return spec, err
+  end
+  if input:find(":", 1, true) and not input:match("^%[[^%]]+%]$") then
+    return M.parse_uri(input)
+  end
+  local spec, err = M.parse_host(input)
+  if spec then spec.path = "." end
+  return spec, err
+end
+
 --- Interactive remote directory picker using `vim.ui.select`.
 ---@param spec_or_str table|string
 function M.browse(spec_or_str)
   local spec, err
   if type(spec_or_str) == "string" then
-    if spec_or_str:find(":", 1, true) or vim.startswith(spec_or_str, SCHEME) then
-      spec, err = M.parse_uri(spec_or_str)
-    else
-      spec, err = M.parse_host(spec_or_str)
-      if spec then spec.path = "." end
-    end
+    spec, err = parse_browse_target(spec_or_str)
   else
     spec = spec_or_str
   end
@@ -1562,6 +1593,15 @@ function M.browse(spec_or_str)
     vim.notify("rustim RemoteBrowse: " .. res.err, vim.log.levels.ERROR)
     return
   end
+
+  pcall(function()
+    require("config.remote_hosts").record({
+      user = spec.user,
+      host = spec.host,
+      port = spec.port,
+      path = res.dir,
+    }, { is_dir = true })
+  end)
 
   local items = {}
   if res.dir ~= "/" then
@@ -1632,6 +1672,272 @@ function M.install_helper(host_arg)
 end
 
 --------------------------------------------------------------------------------
+-- 6b. Telescope popup pickers for RemoteEdit / RemoteBrowse
+--------------------------------------------------------------------------------
+
+local function prefill_prefix(spec, include_last_dir)
+  local hosts = require("config.remote_hosts")
+  if include_last_dir and spec.last_dir and spec.last_dir ~= "" then
+    local dir = spec.last_dir:gsub("/+$", "")
+    return hosts.format_target(spec, (dir == "" and "/" or (dir .. "/")))
+  end
+  local auth = (spec.user and (spec.user .. "@") or "")
+    .. spec.host
+    .. (spec.port and ("#" .. tostring(spec.port)) or "")
+  return auth .. ":"
+end
+
+--- Pure input resolver for the Remote Edit popup.
+---@param line string|nil
+---@param selected table|nil
+---@return table
+function M._resolve_edit_input(line, selected)
+  local trimmed = vim.trim(line or "")
+  if trimmed ~= "" then
+    local spec = M.parse_uri(trimmed)
+    if spec then
+      return { action = "open", uri = M.format_uri(spec), spec = spec }
+    end
+  end
+  if selected then
+    if selected.kind == "file" and selected.uri then
+      return { action = "open", uri = selected.uri, spec = selected.spec }
+    elseif selected.kind == "host" and selected.spec then
+      return { action = "prefill", text = prefill_prefix(selected.spec, true) }
+    end
+  end
+  if trimmed ~= "" then
+    local _, err = M.parse_uri(trimmed)
+    return { action = "error", err = err or "expected 'user@host:/path'" }
+  end
+  return { action = "noop" }
+end
+
+--- Pure input resolver for the Remote Browse popup.
+---@param line string|nil
+---@param selected table|nil
+---@return table
+function M._resolve_browse_input(line, selected)
+  local trimmed = vim.trim(line or "")
+  local explicit_target = trimmed ~= "" and (
+    vim.startswith(trimmed, SCHEME)
+    or trimmed:find("@", 1, true) ~= nil
+    or trimmed:find(":", 1, true) ~= nil
+  )
+  if trimmed ~= "" and (explicit_target or not selected) then
+    local spec, err = parse_browse_target(trimmed)
+    if not spec then
+      return { action = "error", err = err or "expected 'user@host[:/dir]'" }
+    end
+    -- If user typed a host without an explicit path and it matches the selected
+    -- saved connection, reuse its last_dir when available.
+    if selected and selected.spec and spec.path == "." and not trimmed:find(":/", 1, true)
+      and selected.spec.host == spec.host
+      and (selected.spec.user or "") == (spec.user or "")
+      and (selected.spec.port or 0) == (spec.port or 0)
+      and selected.spec.last_dir then
+      spec.path = selected.spec.last_dir
+    end
+    return { action = "browse", spec = spec }
+  end
+  if selected and selected.spec then
+    local s = {
+      user = selected.spec.user,
+      host = selected.spec.host,
+      port = selected.spec.port,
+      path = selected.spec.last_dir or ".",
+    }
+    return { action = "browse", spec = s }
+  end
+  return { action = "noop" }
+end
+
+--- Build entries for the Remote Edit popup (recent remote files + saved hosts).
+---@return table[]
+function M._edit_popup_entries()
+  local hosts = require("config.remote_hosts")
+  local recent = require("config.recent")
+  local items = {}
+  for _, e in ipairs(recent.list_remote()) do
+    items[#items + 1] = {
+      kind = "file",
+      uri = e.uri,
+      spec = e.spec,
+      display = "[file] " .. e.label,
+      ordinal = "file " .. e.label .. " " .. e.uri,
+    }
+  end
+  for _, h in ipairs(hosts.list()) do
+    local label = hosts.format_host(h)
+    local suffix = h.last_dir and ("  (" .. h.last_dir .. ")") or ""
+    items[#items + 1] = {
+      kind = "host",
+      spec = h,
+      display = "[host] " .. label .. suffix,
+      ordinal = "host " .. label .. " " .. (h.last_dir or ""),
+    }
+  end
+  return items
+end
+
+--- Build entries for the Remote Browse popup (saved hosts).
+---@return table[]
+function M._browse_popup_entries()
+  local hosts = require("config.remote_hosts")
+  local items = {}
+  for _, h in ipairs(hosts.list()) do
+    local label = hosts.format_target(h, h.last_dir)
+    items[#items + 1] = {
+      kind = "host",
+      spec = h,
+      display = "[host] " .. label,
+      ordinal = hosts.format_host(h) .. " " .. (h.last_dir or ""),
+    }
+  end
+  return items
+end
+
+--- Open the Telescope popup for Remote Edit (`<leader>re` / `:RemoteEdit`).
+function M.pick_edit()
+  local ok_pickers, pickers = pcall(require, "telescope.pickers")
+  if not ok_pickers then
+    vim.ui.input({ prompt = "Remote edit (user@host:/path): " }, function(input)
+      if input and input ~= "" then
+        vim.cmd("RemoteEdit " .. vim.fn.fnameescape(input))
+      end
+    end)
+    return
+  end
+
+  local finders = require("telescope.finders")
+  local conf = require("telescope.config").values
+  local actions = require("telescope.actions")
+  local action_state = require("telescope.actions.state")
+  local hosts = require("config.remote_hosts")
+  local recent = require("config.recent")
+
+  local function make_finder()
+    return finders.new_table({
+      results = M._edit_popup_entries(),
+      entry_maker = function(e)
+        return { value = e, display = e.display, ordinal = e.ordinal }
+      end,
+    })
+  end
+
+  pickers.new({}, {
+    prompt_title = "Remote Edit  (user@host:/path | <CR> open | <C-l> prefill | <C-d> remove)",
+    finder = make_finder(),
+    sorter = conf.generic_sorter({}),
+    previewer = false,
+    attach_mappings = function(prompt_bufnr, map)
+      actions.select_default:replace(function()
+        local line = action_state.get_current_line()
+        local sel = action_state.get_selected_entry()
+        local res = M._resolve_edit_input(line, sel and sel.value or nil)
+        if res.action == "open" then
+          actions.close(prompt_bufnr)
+          vim.cmd("edit " .. vim.fn.fnameescape(res.uri))
+        elseif res.action == "prefill" then
+          local picker = action_state.get_current_picker(prompt_bufnr)
+          picker:reset_prompt(res.text)
+        elseif res.action == "error" then
+          vim.notify("RemoteEdit: " .. tostring(res.err), vim.log.levels.ERROR)
+        end
+      end)
+
+      map({ "i", "n" }, "<C-l>", function()
+        local sel = action_state.get_selected_entry()
+        if not sel or not sel.value then return end
+        local picker = action_state.get_current_picker(prompt_bufnr)
+        if sel.value.kind == "file" then
+          picker:reset_prompt(hosts.format_target(sel.value.spec, sel.value.spec.path))
+        elseif sel.value.kind == "host" then
+          picker:reset_prompt(prefill_prefix(sel.value.spec, true))
+        end
+      end)
+
+      map({ "i", "n" }, "<C-d>", function()
+        local sel = action_state.get_selected_entry()
+        if not sel or not sel.value then return end
+        if sel.value.kind == "file" then
+          recent.remove_remote(sel.value.uri)
+        elseif sel.value.kind == "host" then
+          hosts.remove(sel.value.spec)
+        end
+        local picker = action_state.get_current_picker(prompt_bufnr)
+        picker:refresh(make_finder(), { reset_prompt = false })
+      end)
+      return true
+    end,
+  }):find()
+end
+
+--- Open the Telescope popup for Remote Browse (`<leader>rb` / `:RemoteBrowse`).
+function M.pick_browse()
+  local ok_pickers, pickers = pcall(require, "telescope.pickers")
+  if not ok_pickers then
+    vim.ui.input({ prompt = "Remote browse (user@host[:/dir]): " }, function(input)
+      if input and input ~= "" then
+        vim.cmd("RemoteBrowse " .. vim.fn.fnameescape(input))
+      end
+    end)
+    return
+  end
+
+  local finders = require("telescope.finders")
+  local conf = require("telescope.config").values
+  local actions = require("telescope.actions")
+  local action_state = require("telescope.actions.state")
+  local hosts = require("config.remote_hosts")
+
+  local function make_finder()
+    return finders.new_table({
+      results = M._browse_popup_entries(),
+      entry_maker = function(e)
+        return { value = e, display = e.display, ordinal = e.ordinal }
+      end,
+    })
+  end
+
+  pickers.new({}, {
+    prompt_title = "Remote Browse  (user@host[:/dir] | <CR> browse | <C-l> prefill | <C-d> remove)",
+    finder = make_finder(),
+    sorter = conf.generic_sorter({}),
+    previewer = false,
+    attach_mappings = function(prompt_bufnr, map)
+      actions.select_default:replace(function()
+        local line = action_state.get_current_line()
+        local sel = action_state.get_selected_entry()
+        local res = M._resolve_browse_input(line, sel and sel.value or nil)
+        if res.action == "browse" then
+          actions.close(prompt_bufnr)
+          M.browse(res.spec)
+        elseif res.action == "error" then
+          vim.notify("RemoteBrowse: " .. tostring(res.err), vim.log.levels.ERROR)
+        end
+      end)
+
+      map({ "i", "n" }, "<C-l>", function()
+        local sel = action_state.get_selected_entry()
+        if not sel or not sel.value or not sel.value.spec then return end
+        local picker = action_state.get_current_picker(prompt_bufnr)
+        picker:reset_prompt(prefill_prefix(sel.value.spec, true))
+      end)
+
+      map({ "i", "n" }, "<C-d>", function()
+        local sel = action_state.get_selected_entry()
+        if not sel or not sel.value or not sel.value.spec then return end
+        hosts.remove(sel.value.spec)
+        local picker = action_state.get_current_picker(prompt_bufnr)
+        picker:refresh(make_finder(), { reset_prompt = false })
+      end)
+      return true
+    end,
+  }):find()
+end
+
+--------------------------------------------------------------------------------
 -- 7. Setup: autocmds & user commands
 --------------------------------------------------------------------------------
 
@@ -1672,7 +1978,11 @@ function M.setup()
   })
 
   vim.api.nvim_create_user_command("RemoteEdit", function(o)
-    local arg = o.args
+    local arg = vim.trim(o.args or "")
+    if arg == "" then
+      M.pick_edit()
+      return
+    end
     local spec, err = M.parse_uri(arg)
     -- If user passed a plain relative/absolute path without a host while inside
     -- (or with a single active) :RemoteShell, resolve it against that shell's
@@ -1703,7 +2013,7 @@ function M.setup()
       return
     end
     vim.cmd("edit " .. vim.fn.fnameescape(M.format_uri(spec)))
-  end, { nargs = 1, desc = "Edit a remote file over SSH (zero remote editor needed)" })
+  end, { nargs = "?", desc = "Edit a remote file over SSH (popup when no arg)" })
 
   vim.api.nvim_create_user_command("RemoteWriteSudo", function(o)
     local bufnr = vim.api.nvim_get_current_buf()
@@ -1751,8 +2061,26 @@ function M.setup()
   end, { bang = true, desc = "Write current remote buffer via remote sudo -S (password never cached)" })
 
   vim.api.nvim_create_user_command("RemoteBrowse", function(o)
-    M.browse(o.args)
-  end, { nargs = 1, desc = "Browse and open files on a remote SSH host" })
+    local arg = vim.trim(o.args or "")
+    if arg == "" then
+      M.pick_browse()
+      return
+    end
+    M.browse(arg)
+  end, { nargs = "?", desc = "Browse and open files on a remote SSH host (popup when no arg)" })
+
+  vim.api.nvim_create_user_command("RemoteHosts", function()
+    M.pick_browse()
+  end, { desc = "Pick or remove saved remote SSH connections" })
+
+  vim.api.nvim_create_user_command("RemoteHostRemove", function(o)
+    local hosts = require("config.remote_hosts")
+    if hosts.remove(vim.trim(o.args or "")) then
+      vim.notify("Removed saved remote host: " .. o.args)
+    else
+      vim.notify("Remote host not found: " .. o.args, vim.log.levels.WARN)
+    end
+  end, { nargs = 1, desc = "Remove a saved remote SSH connection" })
 
   vim.api.nvim_create_user_command("RemoteShell", function(o)
     M.open_shell(o.args)

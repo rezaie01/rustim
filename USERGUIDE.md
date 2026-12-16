@@ -31,6 +31,10 @@ Leader = `Space`. Local leader = `\` (no mappings use it).
 | Telescope | `Space f f` | Find files |
 | | `Space f g` | Live grep |
 | | `Space f b` | Buffers |
+| | `Space f e` / `Space f E` | Popup file browser (current file's dir / cwd; create, rename, move, delete). In it: `Ctrl-t` (normal mode `t`) makes the selected folder, or the folder shown, the cwd; `Alt-p` (normal `p`) opens it as a project; `Ctrl-g` up, `Ctrl-e` home; type `sub/`, `~/code/` or `/etc/` to jump there |
+| | `Space f p` | Projects popup (`<CR>` open, `<C-o>` open another folder, `<C-f>` files, `<C-g>` grep, `<C-d>` remove; shows trust badge). A typed folder path (`~/code/x`, `/srv/app`) opens that folder as a new project |
+| | `Space f P` | Open any folder as a project (file browser from home; `:ProjectOpen [dir]` does the same) |
+| | `Space f o` | Recent files, local and remote (`[remote]` marks files opened over SSH) |
 | | `Space f h` | Help tags |
 | | `Space f d` | Diagnostics |
 | | `Space f s` / `Space f S` | Document / workspace symbols |
@@ -75,6 +79,10 @@ Leader = `Space`. Local leader = `\` (no mappings use it).
 | | `Space x q` / `Space x l` | Toggle quickfix / location list (quicker.nvim, editable) |
 | jj (trusted repos) | `Space j s` / `Space j l` / `Space j d` | `jj status` / `jj log` / `jj diff` |
 | | `Space j j` | lazyjj or jjui in a float (if installed) |
+| Remote SSH | `Space r e` / `:RemoteEdit` | Remote edit popup: pick a recent remote file or saved host, or type `user@host[:port]:/path` (`<C-l>` prefill, `<C-d>` remove; in trusted `.rs` buffers use `:RemoteEdit`) |
+| | `Space r b` / `:RemoteBrowse` | Remote browse popup: pick a saved host or type `user@host[:port][:/dir]` (`<C-l>` prefill, `<C-d>` remove) |
+| | `:RemoteHosts` / `:RemoteHostRemove` | Manage saved SSH connections (`stdpath("state")/remote_hosts.json`, mode `0600`, no passwords stored) |
+| | `:RecentFiles` | Merged local + remote recent files popup (same as `Space f o`; remote list in `stdpath("state")/remote_recent.json`, mode `0600`) |
 
 LSP and Rust keys are buffer-local: they exist only once a language server is attached.
 
@@ -196,13 +204,25 @@ Windows: `Ctrl-h/j/k/l` move between splits. `Esc` clears search highlighting. `
 | Key | Action |
 |---|---|
 | `Ctrl-Space` | Open the menu / show docs |
-| `Ctrl-n` / `Ctrl-p` (or arrows) | Next / previous item |
+| `Ctrl-n` / `Ctrl-p` (or `Down` / `Up`) | Next / previous item |
+| `Tab` | Accept the selected item (the first one if you did not move). Without a menu: jump to the next snippet placeholder, else a normal Tab |
+| `Right` | Accept, but only after you moved in the menu with `Up` / `Down`; otherwise the cursor moves right as usual |
 | `Ctrl-y` | Accept |
 | `Ctrl-e` | Close |
 | `Ctrl-k` | Signature help |
-| `Tab` / `Shift-Tab` | Jump between snippet placeholders |
+| `Shift-Tab` | Previous snippet placeholder |
 
 Sources: LSP, file paths, buffer words.
+
+**Command line** (`:` and `/`):
+
+| Key | Action |
+|---|---|
+| `Tab` | Open the suggestions; with the menu open: accept. An accepted folder opens its contents right away |
+| `Down` / `Up` | Next / previous suggestion; with no menu open: command history as usual |
+| `Right` | Accept the suggestion (also the grey inline hint) |
+| `Left` | In `:` with a path and the menu open: back to the parent folder (`lua/config/` → `lua/`); otherwise cursor left |
+| `Ctrl-e` | Close the menu |
 
 ---
 

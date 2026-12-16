@@ -62,9 +62,12 @@ return {
   "saghen/blink.cmp",
   version = "1.*",
   build = build_blink,
-  event = "InsertEnter",
+  event = { "InsertEnter", "CmdlineEnter" }, -- cmdline keys work from the first ':'
   opts = {
-    keymap = { preset = "default" },
+    -- <Tab> accepts in insert mode; cmdline: <Up>/<Down> move, <Tab>/<Right>
+    -- accept, <Left> back to the parent folder. See lua/config/completion_keys.lua.
+    keymap = require("config.completion_keys").insert,
+    cmdline = { keymap = require("config.completion_keys").cmdline },
     -- No Nerd Font: short text kinds instead of PUA glyphs (blink's defaults are all Nerd Font).
     appearance = vim.g.have_nerd_font == false and {
       kind_icons = {

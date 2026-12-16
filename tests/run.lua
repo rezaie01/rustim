@@ -785,6 +785,107 @@ test("run_gate: :TrustFile allows only that file's crate root, never parents or 
   vim.cmd("Untrust " .. vim.fn.fnameescape(file))
 end)
 
+test("config.projects persists LRU with 0600, rejects remote/root paths, and never auto-trusts", function()
+  local projects = require("config.projects")
+  local trust = require("config.trust")
+  projects.reload()
+
+  -- Remote URIs and filesystem root are always refused
+  eq(projects.detect_root("rustim-ssh://host/etc/hosts"), nil, "remote URI refused")
+  eq(projects.detect_root("scp://host/tmp/x"), nil, "scp URI refused")
+  eq(projects.add("/"), nil, "filesystem root refused")
+
+  -- Temp paths are ignored by automatic detect_root
+  local p1 = tmp .. "/proj_alpha"
+  local p2 = tmp .. "/proj_beta"
+  vim.fn.mkdir(p1 .. "/.git", "p")
+  vim.fn.mkdir(p2 .. "/src", "p")
+  vim.fn.writefile({ "[package]" }, p2 .. "/Cargo.toml")
+  eq(projects.detect_root(p1), nil, "tmp path excluded from auto-detect")
+
+  -- Explicit add (allow_tmp = true) records canonical paths in LRU order with 0600 perms
+  local a1 = projects.add(p1, { allow_tmp = true })
+  local a2 = projects.add(p2, { allow_tmp = true })
+  truthy(a1 ~= nil and a2 ~= nil, "both projects added")
+  local list = projects.list()
+  eq(list[1], a2, "most recent project first")
+  eq(list[2], a1, "older project second")
+
+  local st = vim.uv.fs_stat(vim.fn.stdpath("state") .. "/projects.json")
+  truthy(st ~= nil, "projects.json written")
+  eq(bit.band(st.mode, tonumber("777", 8)), tonumber("600", 8), "projects.json mode 0600")
+
+  -- Adding a project never auto-trusts it
+  eq(trust.is_trusted(a1), false, "project remains untrusted")
+  eq(trust.is_trusted(a2), false, "project remains untrusted")
+
+  -- Re-adding moves p1 back to top; remove deletes it
+  projects.add(p1, { allow_tmp = true })
+  eq(projects.list()[1], a1, "re-added project moves to top")
+  eq(projects.remove(p1), true, "remove returns true")
+  eq(projects.list()[1], a2, "remaining project stays")
+  projects.remove(p2)
+end)
+
+test("telescope.lua includes telescope-file-browser and popup file/project keymaps", function()
+  local spec = dofile(root .. "/lua/plugins/telescope.lua")
+  local has_fb = false
+  for _, dep in ipairs(spec.dependencies or {}) do
+    if dep == "nvim-telescope/telescope-file-browser.nvim" then has_fb = true end
+  end
+  truthy(has_fb, "telescope-file-browser.nvim dependency present")
+  local keys = {}
+  for _, k in ipairs(spec.keys or {}) do keys[k[1]] = true end
+  truthy(keys["<leader>fe"], "<leader>fe file browser")
+  truthy(keys["<leader>fE"], "<leader>fE file browser cwd")
+  truthy(keys["<leader>fp"], "<leader>fp projects")
+  truthy(keys["<leader>fo"], "<leader>fo recent files")
+  truthy(keys["<leader>fP"], "<leader>fP open folder as project")
+end)
+
+test("projects: open folder as project (typed paths, no glob, refuses /, never trusts)", function()
+  local projects = require("config.projects")
+  local base = tmp .. "/open proj"
+  vim.fn.mkdir(base .. "/foo[1]", "p")
+  vim.fn.mkdir(base .. "/foo1", "p")
+  local real = function(p) return vim.uv.fs_realpath(p) end
+  eq(projects.resolve_typed(base, "foo[1]"), real(base .. "/foo[1]"), "relative typed path, brackets literal")
+  eq(projects.resolve_typed("/", base), real(base), "absolute typed path")
+  eq(projects.resolve_typed("/", "rustim-ssh://h/x"), nil, "remote URI refused")
+  eq(projects.resolve_typed(base, "missing"), nil, "missing folder")
+  local prev = vim.fn.getcwd()
+  projects.open_project(base .. "/foo[1]", "none")
+  eq(real(vim.fn.getcwd()), real(base .. "/foo[1]"), "cd into literal foo[1]")
+  eq(projects.list()[1], real(base .. "/foo[1]"), "recorded as project")
+  truthy(not require("config.trust").is_trusted(base .. "/foo[1]"), "not trusted")
+  projects.open_project("/", "none")
+  eq(real(vim.fn.getcwd()), real(base .. "/foo[1]"), "filesystem root refused")
+  projects.remove(base .. "/foo[1]")
+  vim.fn.chdir(prev)
+end)
+
+test("completion keys: Tab accepts in insert, cmdline Up/Down/Tab/Right/Left, parent path edit", function()
+  local ck = require("config.completion_keys")
+  truthy(ck.insert["<Tab>"] and ck.insert["<Right>"], "insert Tab/Right mapped")
+  for _, key in ipairs({ "<Tab>", "<Up>", "<Down>", "<Right>", "<Left>" }) do
+    truthy(ck.cmdline[key], "cmdline " .. key .. " mapped")
+  end
+  eq(ck.cmdline["<Up>"][2], "fallback", "cmdline Up falls back to history")
+  local l, c = ck.parent_edit("e lua/config/", 14)
+  eq({ l, c }, { "e lua/", 7 }, "folder -> parent")
+  l, c = ck.parent_edit("e lua/con", 10)
+  eq({ l, c }, { "e lua/", 7 }, "partial name -> its folder")
+  l, c = ck.parent_edit("e lua/", 7)
+  eq({ l, c }, { "e ", 3 }, "top relative folder -> empty word")
+  eq(ck.parent_edit("e /", 4), nil, "filesystem root stays")
+  eq(ck.parent_edit("e ~/", 5), nil, "home stays")
+  eq(ck.parent_edit("echo hi", 8), nil, "not a path")
+  l = ck.parent_edit("e my\\ dir/sub/", 16)
+  eq(l, "e my\\ dir/", "escaped space kept in one word")
+  local spec = dofile(root .. "/lua/plugins/completion.lua")
+  truthy(vim.tbl_contains(spec.event, "CmdlineEnter"), "blink loads on CmdlineEnter")
+end)
+
 -- Cleanup temp directory
 vim.fn.delete(tmp, "rf")
 

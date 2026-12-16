@@ -84,7 +84,8 @@ local function build_lines(width, height)
   content[#content + 1] = rule
   content[#content + 1] = "  f   Find files          (<leader>ff)"
   content[#content + 1] = "  p   Switch project      (<leader>fp)"
-  content[#content + 1] = "  r   Recent files        (<leader>fr)"
+  content[#content + 1] = "  d   Open folder         (<leader>fP)"
+  content[#content + 1] = "  r   Recent files        (<leader>fo)"
   content[#content + 1] = "  e   New empty buffer    (or i/a/o)"
   content[#content + 1] = rule
   content[#content + 1] = "  v   :RustimVersion      version info"
@@ -216,8 +217,15 @@ function M.open(opts)
       vim.notify("project list not available", vim.log.levels.WARN)
     end
   end, "Switch project")
+  map("d", function()
+    local ok, projects = pcall(require, "config.projects")
+    if ok then projects.open_folder() end
+  end, "Open folder as project")
   map("r", function()
-    if vim.fn.exists(":Telescope") == 2 then
+    local ok, recent = pcall(require, "config.recent")
+    if ok then
+      recent.pick()
+    elseif vim.fn.exists(":Telescope") == 2 then
       vim.cmd("Telescope oldfiles")
     else
       vim.notify("Telescope not loaded", vim.log.levels.WARN)

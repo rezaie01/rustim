@@ -20,18 +20,10 @@ map("n", "<leader>Td", "<cmd>Trust<CR>", { desc = "Trust cwd" })
 map("n", "<leader>Tf", "<cmd>TrustFile<CR>", { desc = "Trust current file" })
 map("n", "<leader>Tl", "<cmd>TrustList<CR>", { desc = "List trusted" })
 map("n", "<leader>re", function()
-  vim.ui.input({ prompt = "Remote edit (user@host:/path): " }, function(input)
-    if input and input ~= "" then
-      vim.cmd("RemoteEdit " .. vim.fn.fnameescape(input))
-    end
-  end)
+  require("config.remote").pick_edit()
 end, { desc = "Remote SSH edit" })
 map("n", "<leader>rb", function()
-  vim.ui.input({ prompt = "Remote browse (user@host[:/dir]): " }, function(input)
-    if input and input ~= "" then
-      vim.cmd("RemoteBrowse " .. vim.fn.fnameescape(input))
-    end
-  end)
+  require("config.remote").pick_browse()
 end, { desc = "Remote SSH browse" })
 map("n", "<leader>ut", function()
   local themes = { "abyssal-ember", "veridian-noir", "solaris-velvet", "tokyonight-night" }
