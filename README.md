@@ -17,26 +17,55 @@ has three goals:
    audit it, learn from it, or take parts of it into your own config.
 
 Requires **Neovim >= 0.12.3** (fix for CVE-2026-11487). Runs the same on Linux
-(WSL included) and macOS, in any terminal (see [USERGUIDE §10c](USERGUIDE.md)).
-Native Windows is planned, not supported yet: see [docs/ROADMAP.md](docs/ROADMAP.md).
-For Rust work: rustup (rust-analyzer, rustfmt, clippy), cargo, gcc/make, and the
-tree-sitter CLI. On macOS, gcc/make come with the Xcode Command Line Tools
-(`xcode-select --install`); Neovim and the tree-sitter CLI from Homebrew
-(`brew install neovim tree-sitter-cli`).
+(WSL included) and macOS (Intel and Apple Silicon), in any terminal (see
+[USERGUIDE §10c](USERGUIDE.md)). Native Windows is planned, not supported yet:
+see [docs/ROADMAP.md](docs/ROADMAP.md).
+
+You do **not** need Homebrew to install rustim: prebuilt release archives (and
+`./install.sh --prebuilt`) ship SHA-256-verified Neovim, `tree-sitter` CLI, and
+`blink.cmp` binaries for `macos-x86_64`, `macos-arm64`, `linux-x86_64`, and
+`linux-arm64`.
+- **macOS:** needs only Apple's prebuilt Xcode Command Line Tools
+  (`xcode-select --install`, which provides `git`, `cc`, and `make` — no
+  Homebrew and no compiling dependencies from source).
+- **Linux:** needs `git` (and `cc`/`gcc` + `make` for tree-sitter parsers and
+  `telescope-fzf-native`).
+- **Rust work:** `rustup` (`rust-analyzer`, `rustfmt`, `clippy`) and `cargo`.
 
 ## Install
+
+### Option 1: Prebuilt release archive (recommended, especially on macOS)
+
+Download the archive for your OS and CPU (`macos-x86_64`, `macos-arm64`,
+`linux-x86_64`, or `linux-arm64`) and `SHA256SUMS` from
+[GitHub Releases](https://github.com/rezaie01/rustim/releases), verify the
+checksum, extract, and run `./install.sh`:
+
+```sh
+# Verify checksum (Linux: sha256sum -c; macOS: shasum -a 256 -c)
+grep rustim-<version>-macos-x86_64.tar.gz SHA256SUMS | shasum -a 256 -c -
+tar -xzf rustim-<version>-macos-x86_64.tar.gz
+cd rustim-<version>-macos-x86_64
+./install.sh            # offline: re-checks every bundled binary against deps.lock
+rustim                  # first start installs the pinned plugins
+```
+
+### Option 2: From a git checkout
 
 ```sh
 git clone https://github.com/rezaie01/rustim ~/myprojects/rustim
 cd ~/myprojects/rustim
-./install.sh            # or: ./install.sh --dry-run   to only see what it would do
+./install.sh --prebuilt # fetches SHA-256-pinned Neovim, tree-sitter, blink.cmp (no Homebrew)
+# or, if you already have Neovim >= 0.12.3 on PATH and want zero downloads:
+# ./install.sh
 rustim                  # first start installs the pinned plugins
 ```
 
 By default rustim installs **next to** your current Neovim config, not over it.
 It links the checkout to `~/.config/rustim` and puts a `rustim` command into
-`~/.local/bin`. That command runs Neovim with `NVIM_APPNAME=rustim`, and plain
-`nvim` keeps your old setup.
+`~/.local/bin`. That command runs Neovim with `NVIM_APPNAME=rustim` (and puts
+the vendored binaries first on `PATH` when installed with `--prebuilt` or from
+a release archive), so plain `nvim` keeps your old setup.
 
 The installer warns if `~/.local/bin` is not on your `PATH`. On macOS it is
 not by default. Add it once, for zsh (the macOS default shell) or bash:
@@ -48,14 +77,15 @@ echo 'export PATH="$HOME/.local/bin:$PATH"' >> ~/.profile    # bash / sh
 
 | Option | Effect |
 |---|---|
+| `--prebuilt` | Download and SHA-256-verify the pinned Neovim, `tree-sitter` CLI, and `blink.cmp` binaries from `deps.lock` into `~/.local/share/rustim/vendor` (automatic inside a release archive, offline). |
 | `--as-default` | Also make it *the* Neovim config: `~/.config/nvim` becomes a link to the checkout. An existing `~/.config/nvim` is moved to `~/.config/nvim.bak.<date>`, never deleted. |
 | `--copy` | Copy the files instead of linking. Updates then need a re-install. |
 | `--bin-dir DIR` | Put the `rustim` command somewhere other than `~/.local/bin`. |
 | `--dry-run` | Print every step, change nothing. |
-| `--uninstall` | Remove the links the installer made. Nothing else is touched. |
+| `--uninstall` | Remove the links (and rustim-managed `vendor/` dir) the installer made. Nothing else is touched. |
 
-The installer never overwrites anything it did not create, and it never
-downloads anything.
+The installer never overwrites anything it did not create, and downloads
+nothing unless you pass `--prebuilt`.
 
 **Keeping it in a dotfiles repo:** link the checkout instead of copying it, e.g.
 `ln -s ~/myprojects/rustim ~/MyConfigs/nvim`, and let your dotfiles tool link
@@ -108,7 +138,14 @@ comes next is in **[docs/ROADMAP.md](docs/ROADMAP.md)**.
   `.ripgreprc` and refuses rg flags that start programs.
 - For untrusted repos, prefer `nvim --clean` or a container/VM.
 - lazy.nvim: LuaRocks disabled, no update checker. `lazy-lock.json` is committed.
-- blink.cmp is built with `cargo build --release`. No prebuilt binaries.
+- `blink.cmp` never downloads binaries from inside Neovim (`prebuilt_binaries.download = false`).
+  With a release archive or `--prebuilt`, the installer verifies the pinned `deps.lock`
+  SHA-256 digest and places the library in `~/.local/share/rustim/vendor/lib/`;
+  without `--prebuilt`, `blink.cmp` is compiled locally with `cargo build --release`.
+- Every prebuilt dependency in `deps.lock` (Neovim, `tree-sitter` CLI, `blink.cmp`) is
+  pinned by exact version and SHA-256 digest and refused on mismatch. Release archives
+  ship a matching `SHA256SUMS` file and are still re-verified against `deps.lock` at
+  install time.
 - rust-analyzer comes from rustup, not Mason. Mason only installs codelldb,
   taplo, stylua and lua-language-server.
 - `crates.nvim` is trust-gated (`autoload = false`, `autoupdate = false`) and

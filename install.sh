@@ -14,10 +14,19 @@
 #   * It never deletes or overwrites a file or folder it did not create.
 #     Anything in the way is either left alone (and the install stops) or,
 #     with --as-default, moved aside to a timestamped backup.
-#   * It never downloads anything. Plugins are fetched by Neovim itself on the
-#     first start, pinned by lazy-lock.json.
+#   * It downloads nothing unless you ask for --prebuilt. Plugins are fetched
+#     by Neovim itself on the first start, pinned by lazy-lock.json.
 #
-# Usage: ./install.sh [--as-default] [--copy] [--bin-dir DIR] [--dry-run]
+# --prebuilt: instead of asking you to install Neovim and the tree-sitter CLI
+# yourself (Homebrew builds them from source on older Macs), fetch the
+# official upstream release binaries for your OS and CPU. Every file is
+# pinned by version and SHA-256 in deps.lock and is refused unless its hash
+# matches. They go to ~/.local/share/rustim/vendor and are used only by the
+# rustim command; your own `nvim` is not touched. Files already next to this
+# script in vendor/ (a release bundle, or downloaded by hand) are used
+# instead of the network, and checked the same way.
+#
+# Usage: ./install.sh [--as-default] [--copy] [--prebuilt] [--bin-dir DIR] [--dry-run]
 #        ./install.sh --uninstall [--as-default] [--bin-dir DIR] [--dry-run]
 #
 # The script is plain POSIX sh so it runs on Linux, macOS, WSL and the BSDs.
@@ -39,6 +48,7 @@ AS_DEFAULT=0          # 1: also become ~/.config/nvim (with backup)
 COPY=0                # 1: copy the files instead of linking to the checkout
 DRY=0                 # 1: print what would happen, change nothing
 UNINSTALL=0
+PREBUILT=0            # 1: fetch pinned upstream binaries (see deps.lock)
 
 # Oldest Neovim we accept: 0.12.3 has the fix for CVE-2026-11487.
 MIN_NVIM=0.12.3
@@ -108,6 +118,7 @@ while [ $# -gt 0 ]; do
     --copy)       COPY=1 ;;
     --dry-run|-n) DRY=1 ;;
     --uninstall)  UNINSTALL=1 ;;
+    --prebuilt)   PREBUILT=1 ;;
     --bin-dir)
       [ $# -ge 2 ] || die "--bin-dir needs a folder"
       BIN_DIR=$2; shift ;;
@@ -135,6 +146,182 @@ LAUNCHER=$BIN_DIR/rustim
 LAUNCHER_TARGET=$SRC/bin/rustim
 [ "$COPY" = 1 ] && LAUNCHER_TARGET=$DEST/bin/rustim
 
+# Prebuilt binaries live apart from the config, so the config can stay a
+# plain link to the checkout. bin/rustim looks in the same place.
+VENDOR=${XDG_DATA_HOME:-$HOME/.local/share}/$APP/vendor
+VENDOR_MARK=$VENDOR/.rustim-vendor   # proves the folder is ours to replace
+LOCK=$SRC/deps.lock
+
+# ---------------------------------------------------------------------------
+# Prebuilt dependencies (--prebuilt)
+# ---------------------------------------------------------------------------
+
+# OS and CPU in the names deps.lock uses. A shell under Rosetta reports
+# x86_64 on an Apple Silicon Mac; the native arm64 build is the right one.
+detect_platform() {
+  case $(uname -s) in
+    Linux)  OS=linux ;;
+    Darwin) OS=macos ;;
+    *) die "--prebuilt: no prebuilt binaries for $(uname -s); install Neovim >= $MIN_NVIM yourself" ;;
+  esac
+  case $(uname -m) in
+    x86_64|amd64)  ARCH=x86_64 ;;
+    arm64|aarch64) ARCH=arm64 ;;
+    *) die "--prebuilt: no prebuilt binaries for CPU $(uname -m); install Neovim >= $MIN_NVIM yourself" ;;
+  esac
+  if [ "$OS" = macos ] && [ "$ARCH" = x86_64 ] &&
+     [ "$(sysctl -n sysctl.proc_translated 2>/dev/null)" = 1 ]; then
+    ARCH=arm64
+  fi
+  # The Linux builds are linked against glibc; they do not start on musl
+  # (Alpine). Say so now instead of leaving a binary that cannot run.
+  # (A glibc system answers getconf GNU_LIBC_VERSION, even with musl-dev.)
+  if [ "$OS" = linux ] && ! getconf GNU_LIBC_VERSION >/dev/null 2>&1 &&
+     ldd --version 2>&1 | grep -qi musl; then
+    die "--prebuilt: the upstream Linux builds need glibc; on musl use your package manager's neovim"
+  fi
+}
+
+# Print the SHA-256 of file $1, with whatever tool this system has.
+sha256_of() {
+  if command -v sha256sum >/dev/null 2>&1; then sha256sum -- "$1" | awk '{print $1}'
+  elif command -v shasum >/dev/null 2>&1; then shasum -a 256 -- "$1" | awk '{print $1}'
+  elif command -v openssl >/dev/null 2>&1; then openssl dgst -sha256 -r -- "$1" | awk '{print $1}'
+  else die "--prebuilt: need sha256sum, shasum or openssl to check downloads"
+  fi
+}
+
+# Download $1 to $2 over HTTPS only. No shell, no `| sh`: the file is
+# only written, and checked by the caller before anything uses it.
+fetch() {
+  case $1 in https://*) ;; *) die "refusing non-https URL in deps.lock: $1" ;; esac
+  if command -v curl >/dev/null 2>&1; then
+    curl -fsSL --proto '=https' --tlsv1.2 --retry 2 -o "$2" -- "$1"
+  elif command -v wget >/dev/null 2>&1; then
+    wget -q --https-only -O "$2" -- "$1"
+  else
+    die "--prebuilt: need curl or wget to download $1"
+  fi
+}
+
+# Get asset $url into $2 and check it against $sha. A copy in $SRC/vendor/
+# (release bundle or manual download) is used instead of the network.
+get_asset() {
+  # (POSIX sh has no `local`: these names must not clash with the caller's.)
+  asset=${1##*/} out=$2
+  if [ -f "$SRC/vendor/$asset" ]; then
+    cp -- "$SRC/vendor/$asset" "$out"
+  else
+    fetch "$1" "$out" || die "download failed: $1"
+  fi
+  got=$(sha256_of "$out")
+  if [ "$got" != "$sha" ]; then
+    rm -f -- "$out"
+    die "checksum mismatch for $asset: expected $sha, got $got. Nothing was installed from it."
+  fi
+}
+
+# Unpack one checked asset into $VENDOR/<name>-<version>.
+# Each version folder is built in a temporary folder and moved in whole, so
+# an interrupted install never leaves a half-unpacked tool behind.
+install_asset() {
+  dir=$VENDOR/$name-$ver
+  if [ -e "$dir" ]; then
+    say "ok: $name $ver already in $dir"
+    return 0
+  fi
+  if [ "$DRY" = 1 ]; then
+    if [ -f "$SRC/vendor/${url##*/}" ]; then from="$SRC/vendor/${url##*/}"; else from=$url; fi
+    say "would fetch $from, check sha256 $sha, unpack to $dir"
+    return 0
+  fi
+  tmp=$(mktemp -d "$VENDOR/.tmp.XXXXXX")
+  CLEANUP=$tmp
+  file=$tmp/${url##*/}
+  get_asset "$url" "$file"
+  mkdir -- "$tmp/out"
+  case $kind in
+    tar.gz)
+      tar -xzf "$file" -C "$tmp/out"
+      # Upstream tarballs hold one top folder (nvim-macos-x86_64/...).
+      set -- "$tmp/out"/*
+      [ $# -eq 1 ] && [ -x "$1/bin/nvim" ] || die "$name: unexpected archive layout in ${url##*/}"
+      mv -- "$1" "$tmp/pkg" ;;
+    gz)
+      mkdir -- "$tmp/pkg"
+      gzip -dc -- "$file" > "$tmp/pkg/$name"
+      chmod 755 "$tmp/pkg/$name" ;;
+    lib)
+      mkdir -- "$tmp/pkg"
+      case $OS in macos) ext=dylib ;; *) ext=so ;; esac
+      cp -- "$file" "$tmp/pkg/libblink_cmp_fuzzy.$ext" ;;
+    *) die "deps.lock: unknown kind '$kind' for $name" ;;
+  esac
+  # Files we downloaded ourselves carry no quarantine flag, but a bundle
+  # fetched with a browser does. The hash was checked above, so clear it.
+  if [ "$OS" = macos ] && command -v xattr >/dev/null 2>&1; then
+    xattr -dr com.apple.quarantine "$tmp/pkg" 2>/dev/null || :
+  fi
+  mv -- "$tmp/pkg" "$dir"
+  rm -rf -- "$tmp"
+  CLEANUP=
+  say "installed $name $ver to $dir (sha256 ok)"
+}
+
+# Point $VENDOR/bin/$1 at $2 (relative to $VENDOR), replacing only our links.
+vendor_link() {
+  if [ "$DRY" = 1 ]; then say "would link $VENDOR/bin/$1 -> $2"; return 0; fi
+  ln -sf -- "../$2" "$VENDOR/bin/$1"
+}
+
+install_prebuilt() {
+  detect_platform
+  [ -f "$LOCK" ] || die "--prebuilt: $LOCK is missing"
+  # A symlink is never ours, even one to a folder with our marker in it.
+  if [ -L "$VENDOR" ] || { [ -e "$VENDOR" ] && [ ! -f "$VENDOR_MARK" ]; }; then
+    die "$VENDOR exists and was not made by this installer; move it away first"
+  fi
+  # On a first install, a failure part-way removes the whole folder again
+  # (see the EXIT trap), so a failed --prebuilt leaves nothing behind.
+  [ -e "$VENDOR" ] || VENDOR_NEW=1
+  run mkdir -p -- "$VENDOR/bin"
+  [ "$DRY" = 1 ] || : > "$VENDOR_MARK"
+  found=0 keep=' '
+  # deps.lock: name version os arch kind sha256 url
+  while read -r name ver los larch kind sha url rest <&3; do
+    case $name in ''|'#'*) continue ;; esac
+    [ "$los" = "$OS" ] && [ "$larch" = "$ARCH" ] || continue
+    [ -n "$url" ] && [ -z "$rest" ] || die "deps.lock: malformed line for $name"
+    case $sha in
+      *[!0-9a-f]*) die "deps.lock: bad sha256 for $name" ;;
+    esac
+    [ ${#sha} -eq 64 ] || die "deps.lock: bad sha256 for $name"
+    case $name$ver in */*|*..*) die "deps.lock: bad name or version: $name $ver" ;; esac
+    found=$((found + 1))
+    keep="$keep$name-$ver "
+    install_asset
+    case $name in
+      nvim)        vendor_link nvim "$name-$ver/bin/nvim" ;;
+      tree-sitter) vendor_link tree-sitter "$name-$ver/tree-sitter" ;;
+      blink.cmp)   case $OS in macos) ext=dylib ;; *) ext=so ;; esac
+                   run mkdir -p -- "$VENDOR/lib"
+                   if [ "$DRY" = 1 ]; then say "would link $VENDOR/lib/libblink_cmp_fuzzy.$ext"
+                   else ln -sf -- "../$name-$ver/libblink_cmp_fuzzy.$ext" "$VENDOR/lib/libblink_cmp_fuzzy.$ext"; fi ;;
+    esac
+  done 3< "$LOCK"
+  [ "$found" -gt 0 ] || die "--prebuilt: deps.lock has nothing for $OS/$ARCH"
+  # After a deps.lock bump, drop the versions it no longer names, so only the
+  # pinned version of each tool is left to find. Only <tool>-<version>
+  # folders inside our own (marked) vendor folder are considered.
+  for old in "$VENDOR"/nvim-* "$VENDOR"/tree-sitter-* "$VENDOR"/blink.cmp-*; do
+    [ -d "$old" ] || continue
+    case $keep in *" ${old##*/} "*) continue ;; esac
+    run rm -rf -- "$old"
+    did "removed old $old" "would remove old $old"
+  done
+  VENDOR_NEW=0
+}
+
 # ---------------------------------------------------------------------------
 # Uninstall: remove only what install created (links to this checkout and
 # the launcher). Copies and backups are left for you to delete by hand.
@@ -154,24 +341,39 @@ if [ "$UNINSTALL" = 1 ]; then
       warn "left $p alone: it was not created by this installer"
     fi
   done
+  if [ ! -L "$VENDOR" ] && [ -f "$VENDOR_MARK" ]; then
+    run rm -rf -- "$VENDOR"
+    did "removed $VENDOR" "would remove $VENDOR"
+  elif [ -e "$VENDOR" ] || [ -L "$VENDOR" ]; then
+    warn "left $VENDOR alone: it was not created by this installer"
+  fi
   say "Your plugin data stays in ${XDG_DATA_HOME:-$HOME/.local/share}/$APP and" \
       "${XDG_STATE_HOME:-$HOME/.local/state}/$APP; delete those by hand if you want."
   [ "$DRY" = 1 ] && say "Dry run: nothing was changed."
   exit 0
 fi
 
+# An unpacked release bundle carries the upstream files in vendor/: use them
+# without being asked, so `./install.sh` there needs no network at all.
+if [ "$PREBUILT" = 0 ] && [ -d "$SRC/vendor" ]; then
+  say "found bundled binaries in $SRC/vendor; installing them (as --prebuilt)"
+  PREBUILT=1
+fi
+
 # ---------------------------------------------------------------------------
 # Preflight
 # ---------------------------------------------------------------------------
 
-if command -v nvim >/dev/null 2>&1; then
+if [ "$PREBUILT" = 1 ]; then
+  : # rustim brings its own Neovim; the one on PATH does not matter.
+elif command -v nvim >/dev/null 2>&1; then
   # First line looks like "NVIM v0.13.0" (maybe with a "-dev" suffix).
   have=$(nvim --version 2>/dev/null | sed -n '1s/^NVIM v\([0-9.]*\).*/\1/p')
   if [ -n "$have" ] && ! version_ge "$have" "$MIN_NVIM"; then
-    die "Neovim $have is too old; rustim needs $MIN_NVIM or newer"
+    die "Neovim $have is too old; rustim needs $MIN_NVIM or newer (or use --prebuilt)"
   fi
 else
-  warn "nvim is not on PATH; installing anyway, but you need Neovim >= $MIN_NVIM"
+  warn "nvim is not on PATH; installing anyway, but you need Neovim >= $MIN_NVIM (or use --prebuilt)"
 fi
 
 # ---------------------------------------------------------------------------
@@ -209,7 +411,7 @@ place_config() {
     for entry in "$SRC"/* "$SRC"/.[!.]* "$SRC"/..?*; do
       [ -e "$entry" ] || [ -L "$entry" ] || continue   # unmatched glob
       case ${entry##*/} in
-        .git|.jj|.xc|nvim.log) continue ;;
+        .git|.jj|.xc|vendor|nvim.log) continue ;;
       esac
       run cp -R -- "$entry" "$dest/"
     done
@@ -219,6 +421,18 @@ place_config() {
     did "linked $dest -> $SRC" "would link $dest -> $SRC"
   fi
 }
+
+# A failed download or checksum must not leave a temporary folder behind.
+CLEANUP= VENDOR_NEW=0
+cleanup() {
+  [ -z "$CLEANUP" ] || rm -rf -- "$CLEANUP"
+  if [ "$VENDOR_NEW" = 1 ] && [ "$DRY" = 0 ] && [ ! -L "$VENDOR" ]; then
+    rm -rf -- "$VENDOR"
+  fi
+}
+trap cleanup EXIT
+# Binaries first: if a download or checksum fails, nothing else has changed.
+[ "$PREBUILT" = 1 ] && install_prebuilt
 
 place_config "$DEST" no-backup
 [ "$AS_DEFAULT" = 1 ] && place_config "$DEFAULT_DEST" backup
@@ -248,5 +462,12 @@ if [ "$DRY" = 1 ]; then
   exit 0
 fi
 say "Done. Start it with:  rustim"
-[ "$AS_DEFAULT" = 1 ] && say "       or plain:       nvim"
+if [ "$AS_DEFAULT" = 1 ]; then
+  if [ "$PREBUILT" = 1 ]; then
+    say "       Plain \`nvim\` also reads this config, but it is your own nvim"
+    say "       (if any), not the prebuilt one; use \`rustim\` for that."
+  else
+    say "       or plain:       nvim"
+  fi
+fi
 say "First start installs the pinned plugins; see USERGUIDE.md section 1."

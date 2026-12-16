@@ -134,7 +134,7 @@ test("blink.cmp enables signature help and disables prebuilt binary downloads", 
   local spec = dofile(root .. "/lua/plugins/completion.lua")
   eq(spec.opts.signature.enabled, true, "signature.enabled")
   eq(spec.opts.fuzzy.prebuilt_binaries.download, false, "prebuilt_binaries.download")
-  eq(spec.build, "cargo build --release", "local cargo build")
+  eq(type(spec.build), "function", "vendor-or-cargo build function")
 end)
 
 test("nvim-autopairs keeps check_ts = false for treesitter main compatibility", function()

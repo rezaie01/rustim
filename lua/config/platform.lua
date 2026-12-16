@@ -84,10 +84,29 @@ function M.codelldb(mason_root)
   return nil
 end
 
---- Build command for telescope-fzf-native: make where available, cmake otherwise (Windows).
+--- True if a usable C compiler is available. On macOS without Xcode Command Line
+--- Tools, /usr/bin/{cc,clang,make} exist as xcrun shims that fail; check
+--- `xcode-select -p` first so we do not trigger the GUI install dialog.
+function M.has_c_compiler()
+  if M.is_mac then
+    local ok, res = pcall(function()
+      return vim.system({ "xcode-select", "-p" }, { text = true }):wait(300)
+    end)
+    if not ok or res.code ~= 0 then return false end
+  end
+  return vim.fn.executable("cc") == 1 or vim.fn.executable("gcc") == 1 or vim.fn.executable("clang") == 1
+end
+
+--- Build command for telescope-fzf-native: make where available, cmake if present,
+--- or nil when no build tool is installed (telescope.lua falls back to its Lua sorter).
 function M.fzf_native_build()
-  if not M.is_win and vim.fn.executable("make") == 1 then return "make" end
-  return "cmake -S. -Bbuild -DCMAKE_BUILD_TYPE=Release && cmake --build build --config Release"
+  if not M.is_win and vim.fn.executable("make") == 1 and M.has_c_compiler() then
+    return "make"
+  end
+  if vim.fn.executable("cmake") == 1 then
+    return "cmake -S. -Bbuild -DCMAKE_BUILD_TYPE=Release && cmake --build build --config Release"
+  end
+  return nil
 end
 
 -- ---------------------------------------------------------------------------

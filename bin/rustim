@@ -28,6 +28,18 @@ while [ -L "$self" ]; do
 done
 here=$(cd -P -- "$(dirname -- "$self")" && pwd -P)
 
+# `install.sh --prebuilt` puts pinned, checksum-verified Neovim and tree-sitter
+# binaries here. They come first on PATH, for Neovim itself and for everything
+# it starts (nvim-treesitter runs `tree-sitter`), and for rustim-<subcommand>.
+# The folder name is fixed: it belongs to rustim, whatever NVIM_APPNAME says.
+vendor=${XDG_DATA_HOME:-$HOME/.local/share}/rustim/vendor
+if [ -f "$vendor/.rustim-vendor" ] && [ -d "$vendor/bin" ]; then
+  PATH=$vendor/bin:$PATH
+  export PATH
+  RUSTIM_VENDOR=$vendor
+  export RUSTIM_VENDOR
+fi
+
 # Subcommands are separate scripts named rustim-<name>. Only plain lowercase
 # names are looked up, so an argument such as "../x" or "-c" is never treated
 # as a program to run; it is passed to Neovim as usual.

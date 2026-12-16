@@ -1,0 +1,162 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - "v*"
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "Release version label (e.g. v0.2.0)"
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: Build per-arch release tarballs
+    runs-on: ubuntu-24.04
+    outputs:
+      version: ${{ steps.ver.outputs.version }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+
+      - name: Resolve version
+        id: ver
+        shell: sh
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          INPUT_VERSION: ${{ inputs.version }}
+          REF_NAME: ${{ github.ref_name }}
+        run: |
+          set -eu
+          if [ "$EVENT_NAME" = "workflow_dispatch" ]; then
+            ver=$INPUT_VERSION
+          else
+            ver=$REF_NAME
+          fi
+          case $ver in
+            ""|*/*|*..*|*[!A-Za-z0-9._+-]*)
+              echo "invalid version: $ver" >&2
+              exit 1
+              ;;
+          esac
+          printf 'version=%s\n' "$ver" >> "$GITHUB_OUTPUT"
+
+      - name: Build all 4 architecture tarballs + SHA256SUMS
+        shell: sh
+        env:
+          VERSION: ${{ steps.ver.outputs.version }}
+        run: |
+          set -eu
+          ./scripts/build-release.sh \
+            --version "$VERSION" \
+            --target all \
+            --out-dir dist
+
+      - name: Verify SHA256SUMS
+        shell: sh
+        working-directory: dist
+        run: sha256sum -c SHA256SUMS
+
+      - name: Upload dist artifacts
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: rustim-dist
+          path: dist/
+          retention-days: 7
+
+  smoke-test:
+    name: Smoke-test (${{ matrix.target }})
+    needs: build
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - target: linux-x86_64
+            os: ubuntu-24.04
+          - target: linux-arm64
+            os: ubuntu-24.04-arm
+          - target: macos-x86_64
+            os: macos-15-intel
+          - target: macos-arm64
+            os: macos-14
+    runs-on: ${{ matrix.os }}
+    steps:
+      - name: Download dist artifacts
+        uses: actions/download-artifact@95815c38cf2ff2164869cbab79da8d1f422bc89e # v4.2.1
+        with:
+          name: rustim-dist
+          path: dist
+
+      - name: Verify checksum, install offline without Homebrew, and run headless
+        shell: sh
+        env:
+          VERSION: ${{ needs.build.outputs.version }}
+          TARGET: ${{ matrix.target }}
+        run: |
+          set -eu
+          tarball="rustim-${VERSION}-${TARGET}.tar.gz"
+          cd dist
+          if command -v sha256sum >/dev/null 2>&1; then
+            grep "  ${tarball}\$" SHA256SUMS | sha256sum -c -
+          else
+            grep "  ${tarball}\$" SHA256SUMS | shasum -a 256 -c -
+          fi
+
+          work=$(mktemp -d)
+          trap 'rm -rf "$work"' EXIT
+          tar -xzf "$tarball" -C "$work"
+          cd "$work/rustim-${VERSION}-${TARGET}"
+
+          # Isolate XDG, strip Homebrew from PATH, and block curl/wget to prove
+          # the release tarball installs completely offline with zero brew.
+          mkdir -p "$work/no-net"
+          printf '#!/bin/sh\necho "unexpected network call: $0 $*" >&2; exit 99\n' > "$work/no-net/curl"
+          cp "$work/no-net/curl" "$work/no-net/wget"
+          chmod +x "$work/no-net/curl" "$work/no-net/wget"
+
+          export XDG_CONFIG_HOME="$work/cfg"
+          export XDG_DATA_HOME="$work/data"
+          export XDG_STATE_HOME="$work/state"
+          export XDG_CACHE_HOME="$work/cache"
+          export NVIM_LOG_FILE="$work/nvim.log"
+          export PATH="$work/no-net:/usr/bin:/bin:/usr/sbin:/sbin"
+
+          ./install.sh --dry-run --bin-dir "$work/bin"
+          ./install.sh --bin-dir "$work/bin"
+
+          # Verify bundled nvim and tree-sitter work through the installed launcher.
+          "$work/bin/rustim" --version
+          "$work/bin/rustim" --headless -c 'lua assert(vim.fn.executable("tree-sitter") == 1, "tree-sitter missing")' -c 'qa!'
+
+  publish:
+    name: Publish GitHub Release
+    needs: [build, smoke-test]
+    if: startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - name: Checkout
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+
+      - name: Download dist artifacts
+        uses: actions/download-artifact@95815c38cf2ff2164869cbab79da8d1f422bc89e # v4.2.1
+        with:
+          name: rustim-dist
+          path: dist
+
+      - name: Create GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ needs.build.outputs.version }}
+        run: |
+          gh release create "$TAG" \
+            dist/rustim-*.tar.gz \
+            dist/SHA256SUMS \
+            --title "rustim $TAG" \
+            --generate-notes

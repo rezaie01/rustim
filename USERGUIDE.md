@@ -83,12 +83,19 @@ LSP and Rust keys are buffer-local: they exist only once a language server is at
 ## 1. First start
 
 ```sh
-./install.sh     # once, from the checkout; see README "Install"
-rustim           # or `nvim`, if you installed with --as-default
+# From an unpacked GitHub Release archive (offline, bundles Neovim + tree-sitter + blink.cmp):
+./install.sh
+# Or from a git checkout (fetches SHA-256-pinned binaries from deps.lock, no Homebrew):
+./install.sh --prebuilt
+# Then start rustim:
+rustim           # or `nvim`, if you installed with --as-default and have nvim on PATH
 ```
 - `rustim` is Neovim started with `NVIM_APPNAME=rustim`. Its config, plugins and
   state live in `~/.config/rustim`, `~/.local/share/rustim` and
-  `~/.local/state/rustim`, apart from any other Neovim setup you have.
+  `~/.local/state/rustim`, apart from any other Neovim setup you have. When
+  installed from a release archive or with `--prebuilt`, `rustim` automatically
+  uses the SHA-256-verified Neovim and `tree-sitter` CLI under
+  `~/.local/share/rustim/vendor/bin` without touching any system `nvim`.
 - Editing files on another machine over SSH: `rustim ssh <host>`, then `redit <file>`
   on the remote shell. See [docs/REMOTE.md](docs/REMOTE.md).
 - Plugins are already installed and pinned by `lazy-lock.json`.

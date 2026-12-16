@@ -8,7 +8,15 @@ return {
     build = ":TSUpdate",
     config = function()
       local parsers = { "rust", "toml", "lua", "vim", "vimdoc", "markdown", "markdown_inline", "json", "yaml", "bash" }
-      require("nvim-treesitter").install(parsers)
+      local platform = require("config.platform")
+      if vim.fn.executable("tree-sitter") == 1 and platform.has_c_compiler() then
+        require("nvim-treesitter").install(parsers)
+      else
+        vim.notify_once(
+          "rustim: skipping treesitter parser install (need tree-sitter CLI and a C compiler; on macOS run `xcode-select --install`)",
+          vim.log.levels.WARN
+        )
+      end
 
       local function apply_ts_fold(win)
         vim.wo[win].foldmethod = "expr"

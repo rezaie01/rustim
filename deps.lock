@@ -1,0 +1,33 @@
+# rustim prebuilt dependencies, used only by `./install.sh --prebuilt`.
+#
+# Every line pins one upstream release asset by version AND SHA-256. The
+# installer downloads the asset for your OS/arch, refuses it unless the hash
+# matches exactly, and only then unpacks it under
+# ~/.local/share/rustim/vendor. Nothing here is ever run before it is checked.
+#
+# The hashes are the sha256 digests GitHub records for each release asset
+# (https://docs.github.com/en/rest/releases/assets). To bump a version, change
+# the version, URL and hash together and review the upstream changelog.
+#
+# Format (whitespace separated, one asset per line):
+#   name  version  os  arch  kind  sha256  url
+# os:   linux | macos          arch: x86_64 | arm64
+# kind: tar.gz  (Neovim: a tarball with one top folder holding bin/nvim)
+#       gz      (tree-sitter: one gzipped executable)
+#       lib     (blink.cmp: the fuzzy-matcher library, copied as is)
+
+nvim        0.13.0 linux x86_64 tar.gz c5729f72f4e1928b5a986237f6b9e0751471724734389c3d6110dab857a805a0 https://github.com/neovim/neovim/releases/download/v0.13.0/nvim-linux-x86_64.tar.gz
+nvim        0.13.0 linux arm64  tar.gz 2b7008f7f7dbf794b5d9e9a21422d629b4e46df98954b67eca1e0700c21f98b8 https://github.com/neovim/neovim/releases/download/v0.13.0/nvim-linux-arm64.tar.gz
+nvim        0.13.0 macos x86_64 tar.gz 3762e9267659514fd361f3bed754be47ac28b416c4fa83098c88ff2a286eee79 https://github.com/neovim/neovim/releases/download/v0.13.0/nvim-macos-x86_64.tar.gz
+nvim        0.13.0 macos arm64  tar.gz e7370c530d093f0e3091fb49a0251f541bfa2dcadc09f39acc78521e0f011c47 https://github.com/neovim/neovim/releases/download/v0.13.0/nvim-macos-arm64.tar.gz
+
+tree-sitter 0.27.3 linux x86_64 gz 7e2749220beb2aa6cfdde777b71539bd6dfbbcaf6ad5ecf5c2fe19eeeabb2c6e https://github.com/tree-sitter/tree-sitter/releases/download/v0.27.3/tree-sitter-linux-x64.gz
+tree-sitter 0.27.3 linux arm64  gz e6f441fac912f570d5acb20102207d72ed7dd45ce4f14db6396e1a72efbbb1e5 https://github.com/tree-sitter/tree-sitter/releases/download/v0.27.3/tree-sitter-linux-arm64.gz
+tree-sitter 0.27.3 macos x86_64 gz 453ba0fee336703215130066b346b12912b15146bedb9fe16d72dbc02b2bdc10 https://github.com/tree-sitter/tree-sitter/releases/download/v0.27.3/tree-sitter-macos-x64.gz
+tree-sitter 0.27.3 macos arm64  gz 81bf1414c73c7256cf30bf4c82a9f962b1aee49fa610ff540c5459d02fffba28 https://github.com/tree-sitter/tree-sitter/releases/download/v0.27.3/tree-sitter-macos-arm64.gz
+
+# blink.cmp 1.10.2 is the commit pinned in lazy-lock.json (78336bc).
+blink.cmp   1.10.2 linux x86_64 lib 1b09e702955be4e2565206d8649db674ccb77477495ed787868f451bf33cea2f https://github.com/saghen/blink.cmp/releases/download/v1.10.2/x86_64-unknown-linux-gnu.so
+blink.cmp   1.10.2 linux arm64  lib 102224e28c94d5933e77d089d085a3f62fd3189cc45b25f7ff267bd824644154 https://github.com/saghen/blink.cmp/releases/download/v1.10.2/aarch64-unknown-linux-gnu.so
+blink.cmp   1.10.2 macos x86_64 lib e4ef6d4e3e7eb0fe9e69d7ce2a5854f194ee81ca1b9e22862d9f14639852d9f2 https://github.com/saghen/blink.cmp/releases/download/v1.10.2/x86_64-apple-darwin.dylib
+blink.cmp   1.10.2 macos arm64  lib ceeae0c3f72af97ee64b816256638883a67396430445829e2afc938246a36945 https://github.com/saghen/blink.cmp/releases/download/v1.10.2/aarch64-apple-darwin.dylib
