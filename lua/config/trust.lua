@@ -2,7 +2,9 @@
 -- Outside trusted locations: no rust-analyzer, no .vscode/launch.json for DAP.
 --
 -- Sources of trust:
---   1. Static roots below (+ env NVIM_TRUSTED_ROOTS="/a:/b")
+--   1. Static roots below (+ env NVIM_TRUSTED_ROOTS="/a:/b"). Set
+--      vim.g.rustim_trusted_roots in lua/user/settings.lua to replace the
+--      defaults with your own folders.
 --   2. Persistent list managed with commands, stored in
 --      stdpath("state")/trusted.json (mode 0600):
 --        :Trust [dir]      trust a directory (default: cwd) and everything below it
@@ -12,11 +14,29 @@
 local M = {}
 local platform = require("config.platform")
 
-M.roots = {
-  vim.fn.expand("~/dev"),
-  vim.fn.expand("~/projects"),
-  vim.fn.expand("~/work"),
-}
+M.default_roots = { "~/dev", "~/projects", "~/work" }
+
+-- Your list replaces the defaults (it does not add to them), so you can also
+-- trust fewer folders. Anything that is not a list of strings is ignored, and
+-- the defaults stay.
+local function configured_roots()
+  local list = vim.g.rustim_trusted_roots
+  if type(list) ~= "table" then return M.default_roots end
+  for _, r in ipairs(list) do
+    if type(r) ~= "string" then
+      vim.schedule(function()
+        vim.notify("rustim: vim.g.rustim_trusted_roots must be a list of strings; using the defaults", vim.log.levels.WARN)
+      end)
+      return M.default_roots
+    end
+  end
+  return list
+end
+
+M.roots = {}
+for _, root in ipairs(configured_roots()) do
+  table.insert(M.roots, vim.fn.expand(root))
+end
 -- ":"-separated on Linux/macOS, ";"-separated on Windows (drive letters contain ":").
 for _, root in ipairs(platform.split_path_list(vim.env.NVIM_TRUSTED_ROOTS)) do
   table.insert(M.roots, vim.fn.expand(root))

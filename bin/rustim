@@ -17,6 +17,21 @@ set -eu
 : "${NVIM_APPNAME:=rustim}"
 export NVIM_APPNAME
 
+# install.sh puts Neovim and the tree-sitter CLI here when you did not have
+# them (or your Neovim was too old). Use that Neovim, and let Neovim find the
+# tree-sitter CLI; your own programs on PATH still come first for everything
+# else. RUSTIM_NVIM is also read by the rustim-ssh and rustim-edit subcommands.
+deps=${XDG_DATA_HOME:-$HOME/.local/share}/rustim-deps
+if [ -z "${RUSTIM_NVIM:-}" ] && [ -x "$deps/nvim/bin/nvim" ]; then
+  RUSTIM_NVIM=$deps/nvim/bin/nvim
+fi
+: "${RUSTIM_NVIM:=nvim}"
+export RUSTIM_NVIM
+if [ -d "$deps/bin" ]; then
+  PATH=$PATH:$deps/bin
+  export PATH
+fi
+
 # Find our own folder, even when called through the ~/.local/bin symlink.
 self=$0
 while [ -L "$self" ]; do
@@ -43,4 +58,4 @@ if [ $# -gt 0 ]; then
   esac
 fi
 
-exec nvim "$@"
+exec "$RUSTIM_NVIM" "$@"

@@ -82,10 +82,14 @@ LSP and Rust keys are buffer-local: they exist only once a language server is at
 
 ## 1. First start
 
+Run `./install.sh` once, from the checkout (see README "Install"). It also
+installs missing dependencies. Then start the editor with:
+
 ```sh
-./install.sh     # once, from the checkout; see README "Install"
-rustim           # or `nvim`, if you installed with --as-default
+rustim
 ```
+
+If you installed with `--as-default`, plain `nvim` starts rustim too.
 - `rustim` is Neovim started with `NVIM_APPNAME=rustim`. Its config, plugins and
   state live in `~/.config/rustim`, `~/.local/share/rustim` and
   `~/.local/state/rustim`, apart from any other Neovim setup you have.
@@ -109,6 +113,8 @@ rust-analyzer runs a crate's `build.rs` and proc-macros, which means it executes
 
 ### Trusted locations
 1. **Static roots:** `~/dev`, `~/projects`, `~/work` (only once these folders exist).
+   Use your own instead with `vim.g.rustim_trusted_roots = { "~/code" }` in
+   `lua/user/settings.lua` (see §13).
 2. **Session-only, via env var:** `NVIM_TRUSTED_ROOTS=/path/a:/path/b nvim`
 3. **Saved list,** managed from inside Neovim:
 
@@ -323,13 +329,14 @@ tmux: add `set -g set-clipboard on` and `set -as terminal-features ',*:RGB'` to 
 ## 12. File layout
 
 ```
-~/.config/rustim -> ~/myprojects/rustim     (or ~/.config/nvim with --as-default)
-├── install.sh             installer (links, backups, uninstall; never overwrites)
+~/.config/rustim -> <your checkout>    (or ~/.config/nvim with --as-default)
+├── install.sh             installer (dependencies, links, backups, uninstall; never overwrites)
 ├── bin/rustim             launcher: NVIM_APPNAME=rustim, `rustim <sub>` -> bin/rustim-<sub>
-├── docs/                  REMOTE.md (SSH editing), ROADMAP.md
+├── docs/                  REMOTE.md (SSH editing), ROADMAP.md, user-example/ (templates)
 ├── init.lua               lazy.nvim bootstrap & setup
 ├── lazy-lock.json         pinned plugin commits (commit this!)
 └── lua/
+    ├── user/              YOUR settings, ignored by git (see §13)
     ├── config/
     │   ├── platform.lua   OS + terminal differences (paths, clipboard, colours, icons)
     │   ├── run_gate.lua   trust check for every cargo / debugger start
@@ -345,3 +352,31 @@ tmux: add `set -g set-clipboard on` and `set -as terminal-features ',*:RGB'` to 
                            test, multibuffer, autopairs)
 ```
 To add a plugin, create a file in `lua/plugins/` that returns a lazy.nvim spec, restart Neovim, then commit the lockfile.
+
+---
+
+## 13. Your own settings (`lua/user/`)
+
+Do not edit rustim's own files for personal changes: `git pull` would fight
+with them, and they could end up in a commit. Put them into `lua/user/` in your
+checkout instead. Git ignores that folder. Start from the templates:
+
+```sh
+cp -R docs/user-example lua/user
+```
+
+| File | When it runs | Use it for |
+|---|---|---|
+| `lua/user/settings.lua` | first, before rustim sets anything up | `vim.g.rustim_trusted_roots`, `vim.g.mapleader` |
+| `lua/user/init.lua` | last, after all plugins | your options, keys, autocommands |
+| `lua/user/plugins/*.lua` | with rustim's plugins | extra lazy.nvim plugin specs |
+
+Every file is optional. An error in one of them is shown as a message, and
+rustim still starts.
+
+- `vim.g.rustim_trusted_roots = { "~/code", "~/work" }` **replaces** the default
+  trusted folders `~/dev`, `~/projects`, `~/work`. `NVIM_TRUSTED_ROOTS` still adds
+  to whatever list is in use.
+- Extra plugins are written to `lazy-lock.json` like rustim's own. That file is
+  part of the repo, so check `git diff lazy-lock.json` before you commit.
+- With `install.sh --copy`, edit `lua/user/` in the copy (`~/.config/rustim`).

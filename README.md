@@ -20,23 +20,39 @@ Requires **Neovim >= 0.12.3** (fix for CVE-2026-11487). Runs the same on Linux
 (WSL included) and macOS, in any terminal (see [USERGUIDE §10c](USERGUIDE.md)).
 Native Windows is planned, not supported yet: see [docs/ROADMAP.md](docs/ROADMAP.md).
 For Rust work: rustup (rust-analyzer, rustfmt, clippy), cargo, gcc/make, and the
-tree-sitter CLI. On macOS, gcc/make come with the Xcode Command Line Tools
-(`xcode-select --install`); Neovim and the tree-sitter CLI from Homebrew
-(`brew install neovim tree-sitter-cli`).
+tree-sitter CLI. `install.sh` installs whatever of this is missing (see below).
 
 ## Install
 
+Clone it into any folder you like, then run the installer from there:
+
 ```sh
-git clone https://github.com/rezaie01/rustim ~/myprojects/rustim
-cd ~/myprojects/rustim
-./install.sh            # or: ./install.sh --dry-run   to only see what it would do
-rustim                  # first start installs the pinned plugins
+git clone https://github.com/rezaie01/rustim
+cd rustim
+./install.sh
+rustim
 ```
+
+The first `rustim` start installs the pinned plugins. To see first what the
+installer would do, without changing anything, run `./install.sh --dry-run`.
 
 By default rustim installs **next to** your current Neovim config, not over it.
 It links the checkout to `~/.config/rustim` and puts a `rustim` command into
 `~/.local/bin`. That command runs Neovim with `NVIM_APPNAME=rustim`, and plain
 `nvim` keeps your old setup.
+
+**Dependencies.** The installer adds only what you do not have yet:
+
+- git, curl, tar, gzip, unzip, a C compiler, make and ripgrep from your package
+  manager (apt, dnf, yum, pacman, zypper, apk or Homebrew; it may ask for your
+  sudo password). On macOS the compiler comes from the Xcode Command Line Tools.
+- Neovim (if missing or older than 0.12.3) and the tree-sitter CLI from their
+  official GitHub releases, pinned and checked against a SHA-256 hash. They go
+  to `~/.local/share/rustim-deps`. A Neovim you already have is never replaced:
+  the `rustim` command uses the new one, plain `nvim` stays yours.
+- rustup with rust-analyzer, rustfmt and clippy from https://sh.rustup.rs.
+
+Use `--no-deps` to install nothing and only get a list of what is missing.
 
 The installer warns if `~/.local/bin` is not on your `PATH`. On macOS it is
 not by default. Add it once, for zsh (the macOS default shell) or bash:
@@ -51,14 +67,20 @@ echo 'export PATH="$HOME/.local/bin:$PATH"' >> ~/.profile    # bash / sh
 | `--as-default` | Also make it *the* Neovim config: `~/.config/nvim` becomes a link to the checkout. An existing `~/.config/nvim` is moved to `~/.config/nvim.bak.<date>`, never deleted. |
 | `--copy` | Copy the files instead of linking. Updates then need a re-install. |
 | `--bin-dir DIR` | Put the `rustim` command somewhere other than `~/.local/bin`. |
+| `--no-deps` | Do not install dependencies; only report what is missing. |
 | `--dry-run` | Print every step, change nothing. |
 | `--uninstall` | Remove the links the installer made. Nothing else is touched. |
 
-The installer never overwrites anything it did not create, and it never
-downloads anything.
+The installer never overwrites anything it did not create. It downloads only
+the dependencies listed above.
+
+**Your own settings** (trusted folders, options, keys, extra plugins) go into
+`lua/user/` in your checkout. Git ignores that folder, so `git pull` keeps your
+settings and they never end up in a commit. Start from the templates:
+`cp -R docs/user-example lua/user`. Details: [USERGUIDE §13](USERGUIDE.md).
 
 **Keeping it in a dotfiles repo:** link the checkout instead of copying it, e.g.
-`ln -s ~/myprojects/rustim ~/MyConfigs/nvim`, and let your dotfiles tool link
+`ln -s /path/to/rustim /path/to/dotfiles/nvim`, and let your dotfiles tool link
 `~/.config/nvim` (or `~/.config/rustim`) to that.
 
 ## Features
@@ -77,7 +99,8 @@ comes next is in **[docs/ROADMAP.md](docs/ROADMAP.md)**.
 
 - `exrc` and `modeline` are off.
 - **Trusted roots** (`lua/config/trust.lua`): `~/dev`, `~/projects`, `~/work`
-  (+ `NVIM_TRUSTED_ROOTS=/a:/b`, on Windows `C:\a;D:\b`).
+  (replace them with `vim.g.rustim_trusted_roots` in `lua/user/settings.lua`;
+  add more with `NVIM_TRUSTED_ROOTS=/a:/b`, on Windows `C:\a;D:\b`).
   Symlinks are resolved. Outside them, `rust-analyzer`, `crates.nvim`,
   `neotest`, `cargo audit/deny`, `rustfmt` on save and `.vscode/launch.json`
   are blocked. (`rustfmt` is a rustup proxy: a repo's `rust-toolchain.toml` can
@@ -129,6 +152,7 @@ git diff lazy-lock.json
 ## Tests
 
 ```sh
+sh tests/install.sh
 export XDG_STATE_HOME=/tmp/nvim-test-state NVIM_LOG_FILE=/tmp/nvim-test.log
 nvim --headless --clean -u NONE -l tests/run.lua
 nvim --headless --clean -u NONE -l tests/themes.lua

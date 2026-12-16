@@ -785,6 +785,30 @@ test("run_gate: :TrustFile allows only that file's crate root, never parents or 
   vim.cmd("Untrust " .. vim.fn.fnameescape(file))
 end)
 
+test("trust: vim.g.rustim_trusted_roots replaces the default roots; bad values keep them", function()
+  local orig_mod, orig_g, orig_env = package.loaded["config.trust"], vim.g.rustim_trusted_roots, vim.env.NVIM_TRUSTED_ROOTS
+  local function roots_with(g)
+    vim.g.rustim_trusted_roots = g
+    vim.env.NVIM_TRUSTED_ROOTS = nil
+    package.loaded["config.trust"] = nil
+    return require("config.trust").roots
+  end
+  local ok, err = pcall(function()
+    local defaults = vim.tbl_map(vim.fn.expand, { "~/dev", "~/projects", "~/work" })
+    eq(roots_with(nil), defaults, "no setting -> defaults")
+    eq(roots_with({ "~/code" }), { vim.fn.expand("~/code") }, "own list replaces the defaults")
+    eq(roots_with({}), {}, "empty list -> no static roots")
+    eq(roots_with("~/code"), defaults, "a string, not a list -> defaults")
+    eq(roots_with({ "~/code", 42 }), defaults, "non-string entry -> defaults")
+    vim.g.rustim_trusted_roots = { "~/code" }
+    vim.env.NVIM_TRUSTED_ROOTS = tmp .. "/extra"
+    package.loaded["config.trust"] = nil
+    eq(require("config.trust").roots, { vim.fn.expand("~/code"), tmp .. "/extra" }, "NVIM_TRUSTED_ROOTS still adds")
+  end)
+  package.loaded["config.trust"], vim.g.rustim_trusted_roots, vim.env.NVIM_TRUSTED_ROOTS = orig_mod, orig_g, orig_env
+  if not ok then error(err, 0) end
+end)
+
 -- Cleanup temp directory
 vim.fn.delete(tmp, "rf")
 
