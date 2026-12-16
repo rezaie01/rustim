@@ -63,6 +63,12 @@ run() {
   fi
 }
 
+# Report a change after run(): $1 says what happened, $2 what would happen
+# in --dry-run mode, so a dry run never claims it moved or linked anything.
+did() {
+  if [ "$DRY" = 1 ]; then say "$2"; else say "$1"; fi
+}
+
 usage() {
   sed -n '/^# Usage:/,/^# The script/p' "$0" | sed '$d; s/^# \{0,1\}//'
 }
@@ -143,13 +149,14 @@ if [ "$UNINSTALL" = 1 ]; then
          { [ "$(link_target "$p")" = "$SRC/bin/rustim" ] ||
            [ "$(link_target "$p")" = "$DEST/bin/rustim" ]; }; }; then
       run rm -- "$p"
-      say "removed $p"
+      did "removed $p" "would remove $p"
     elif [ -e "$p" ] || [ -L "$p" ]; then
       warn "left $p alone: it was not created by this installer"
     fi
   done
   say "Your plugin data stays in ${XDG_DATA_HOME:-$HOME/.local/share}/$APP and" \
       "${XDG_STATE_HOME:-$HOME/.local/state}/$APP; delete those by hand if you want."
+  [ "$DRY" = 1 ] && say "Dry run: nothing was changed."
   exit 0
 fi
 
@@ -190,7 +197,7 @@ place_config() {
     bak=$dest.bak.$(date +%Y%m%d-%H%M%S)
     [ ! -e "$bak" ] && [ ! -L "$bak" ] || die "backup target $bak exists; try again in a second"
     run mv -- "$dest" "$bak"
-    say "moved your old $dest to $bak"
+    did "moved your old $dest to $bak" "would move your old $dest to $bak"
   fi
 
   run mkdir -p -- "$(dirname -- "$dest")"
@@ -206,10 +213,10 @@ place_config() {
       esac
       run cp -R -- "$entry" "$dest/"
     done
-    say "copied $SRC to $dest"
+    did "copied $SRC to $dest" "would copy $SRC to $dest"
   else
     run ln -s -- "$SRC" "$dest"
-    say "linked $dest -> $SRC"
+    did "linked $dest -> $SRC" "would link $dest -> $SRC"
   fi
 }
 
@@ -228,7 +235,7 @@ elif [ -e "$LAUNCHER" ] || [ -L "$LAUNCHER" ]; then
 else
   run mkdir -p -- "$BIN_DIR"
   run ln -s -- "$LAUNCHER_TARGET" "$LAUNCHER"
-  say "linked $LAUNCHER"
+  did "linked $LAUNCHER" "would link $LAUNCHER -> $LAUNCHER_TARGET"
   case :$PATH: in
     *:"$BIN_DIR":*) ;;
     *) warn "$BIN_DIR is not on your PATH; add it to use the rustim command" ;;
@@ -236,6 +243,10 @@ else
 fi
 
 say ""
+if [ "$DRY" = 1 ]; then
+  say "Dry run: nothing was changed. Run it again without --dry-run to install."
+  exit 0
+fi
 say "Done. Start it with:  rustim"
 [ "$AS_DEFAULT" = 1 ] && say "       or plain:       nvim"
 say "First start installs the pinned plugins; see USERGUIDE.md section 1."
