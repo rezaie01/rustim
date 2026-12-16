@@ -1528,6 +1528,7 @@ function M.open_shell(host_arg)
 
   vim.cmd("enew")
   local bufnr = vim.api.nvim_get_current_buf()
+  vim.b[bufnr].rustim_remote_shell = true
   M._register_shell(bufnr, spec, nonce, nil)
   vim.fn.termopen(cmd, {
     on_exit = function()

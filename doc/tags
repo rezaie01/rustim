@@ -1,0 +1,7 @@
+:RustimIntro	rustim.txt	/*:RustimIntro*
+:RustimVersion	rustim.txt	/*:RustimVersion*
+rustim	rustim.txt	/*rustim*
+rustim-commands	rustim.txt	/*rustim-commands*
+rustim-env	rustim.txt	/*rustim-env*
+rustim-identity	rustim.txt	/*rustim-identity*
+rustim.txt	rustim.txt	/*rustim.txt*

@@ -18,7 +18,16 @@ M.roots = {
   vim.fn.expand("~/work"),
 }
 -- ":"-separated on Linux/macOS, ";"-separated on Windows (drive letters contain ":").
-for _, root in ipairs(platform.split_path_list(vim.env.NVIM_TRUSTED_ROOTS)) do
+-- RUSTIM_TRUSTED_ROOTS wins over NVIM_TRUSTED_ROOTS (never unioned; setting
+-- RUSTIM_TRUSTED_ROOTS="" explicitly clears env roots even if NVIM_TRUSTED_ROOTS is set).
+local function env_trusted_roots()
+  -- Use uv.os_getenv so an explicit empty RUSTIM_TRUSTED_ROOTS="" (which
+  -- vim.env maps to nil) still overrides NVIM_TRUSTED_ROOTS instead of falling through.
+  local r = vim.uv.os_getenv("RUSTIM_TRUSTED_ROOTS")
+  if r ~= nil then return r end
+  return vim.uv.os_getenv("NVIM_TRUSTED_ROOTS")
+end
+for _, root in ipairs(platform.split_path_list(env_trusted_roots())) do
   table.insert(M.roots, vim.fn.expand(root))
 end
 

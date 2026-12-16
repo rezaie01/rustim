@@ -71,6 +71,15 @@ case $VERSION in
   *[!A-Za-z0-9._+-]*) die "invalid --version: $VERSION" ;;
 esac
 
+# The bundle's VERSION file (written below) is what `rustim --version` shows.
+# A git checkout shows the tracked VERSION file instead, so the two should
+# match: bump VERSION in the same commit you tag.
+if [ -r "$REPO/VERSION" ]; then
+  IFS= read -r tracked < "$REPO/VERSION" || :
+  [ "${tracked#v}" = "${VERSION#v}" ] ||
+    printf 'build-release: warning: VERSION file says %s, building %s\n' "$tracked" "$VERSION" >&2
+fi
+
 # Portable SHA-256 helper: prints lowercase 64-hex digest.
 sha256_file() {
   if command -v sha256sum >/dev/null 2>&1; then
@@ -156,7 +165,7 @@ build_one() {
   say "==> Building $bundle_name"
 
   # 1. Copy rustim runtime, config, installer, and docs (exclude VCS, tests, scratch).
-  for item in init.lua lua colors bin docs install.sh lazy-lock.json \
+  for item in init.lua lua colors bin doc docs install.sh lazy-lock.json \
               README.md USERGUIDE.md LICENSE NOTICE CONTRIBUTING.md; do
     [ -e "$REPO/$item" ] || continue
     cp -R -- "$REPO/$item" "$stage/"

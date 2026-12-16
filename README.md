@@ -3,7 +3,10 @@
 **A hardened Neovim distribution for Rust, that can also edit files on machines
 that have no editor at all.**
 
-rustim began as a personal Neovim config and grew into a project of its own. It
+rustim began as a personal Neovim config and grew into a project of its own.
+It is built on Neovim the way Neovim is built on Vim, and has its own name:
+`rustim --version` says `rustim v0.2.0, Based on NVIM v0.13.0` (see
+[USERGUIDE §1](USERGUIDE.md#rustim-and-neovim)). It
 has three goals:
 
 1. **Safe by default.** Opening a repository must never run code from it. Rust
@@ -107,7 +110,8 @@ comes next is in **[docs/ROADMAP.md](docs/ROADMAP.md)**.
 
 - `exrc` and `modeline` are off.
 - **Trusted roots** (`lua/config/trust.lua`): `~/dev`, `~/projects`, `~/work`
-  (+ `NVIM_TRUSTED_ROOTS=/a:/b`, on Windows `C:\a;D:\b`).
+  (+ `RUSTIM_TRUSTED_ROOTS=/a:/b`, on Windows `C:\a;D:\b`; the older
+  `NVIM_TRUSTED_ROOTS` is used when `RUSTIM_TRUSTED_ROOTS` is not set).
   Symlinks are resolved. Outside them, `rust-analyzer`, `crates.nvim`,
   `neotest`, `cargo audit/deny`, `rustfmt` on save and `.vscode/launch.json`
   are blocked. (`rustfmt` is a rustup proxy: a repo's `rust-toolchain.toml` can

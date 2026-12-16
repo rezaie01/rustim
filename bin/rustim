@@ -55,4 +55,89 @@ if [ $# -gt 0 ]; then
   esac
 fi
 
+# rustim's own identity. rustim runs on Neovim the way Neovim grew out of Vim,
+# and it introduces itself the same way `nvim -V1 -v` does: its own name and
+# version first, then what it is built on. Only --version and --help are
+# rewritten; everything else goes to Neovim untouched.
+#
+# The version is read from the VERSION file at the top of the checkout or
+# release bundle. We never run git for it: a repository's git config can run
+# programs (core.fsmonitor), and rustim never runs code from a repository.
+rustim_version() {
+  ver= cr=$(printf '\r')
+  [ -r "$here/../VERSION" ] && IFS= read -r ver < "$here/../VERSION" || :
+  ver=${ver%"$cr"}   # a VERSION checked out with CRLF line endings
+  case $ver in
+    ''|*[!A-Za-z0-9._+-]*) ver=unknown ;;
+    v*) ;;
+    *) ver=v$ver ;;
+  esac
+  printf '%s\n' "$ver"
+}
+
+# Would Neovim only print its version or help for these arguments? Scan them
+# the way Neovim does: the first -v/--version or -h/--help wins, options that
+# take a value skip it, and nothing after `--` or `-l <script>` is an option.
+# Short flags can be grouped (-Rv). When in doubt we answer "no", and Neovim
+# gets the arguments as they are.
+info=
+skip=0
+for a in "$@"; do
+  if [ "$skip" = 1 ]; then skip=0; continue; fi
+  case $a in
+    --) break ;;
+    --version) info=version; break ;;
+    --help) info=help; break ;;
+    --cmd|--listen|--server|--startuptime|--remote-send|--remote-expr) skip=1; continue ;;
+    --*|-|+*|[!-]*) continue ;;
+    -l) break ;;
+  esac
+  # A group of short flags, such as -Rv or -V1.
+  rest=${a#-}
+  while [ -n "$rest" ]; do
+    c=${rest%"${rest#?}"}
+    rest=${rest#?}
+    case $c in
+      v) info=version; break 2 ;;
+      h|'?') info=help; break 2 ;;
+      V) break ;;   # -V[N][file]: the rest is its value
+      c|i|s|S|t|u|w|W|q) [ -z "$rest" ] && skip=1; break ;;
+      l) break 2 ;;
+    esac
+  done
+done
+
+# Neovim itself prints the version or help, from the user's own arguments, so
+# an unknown option still fails as it does in nvim (`rustim --bogus -v` exits
+# 1) and -V1 still gives the long version. Its output is read by the shell, so
+# it must never start a UI: --headless, no stdin, and a final :qa! in case our
+# scan above was wrong and Neovim would have opened the editor after all.
+nvim_info() {
+  nvim --headless "$@" -c 'qa!' </dev/null
+}
+
+case $info in
+  version)
+    # The NVIM line stays as it is ("Based on NVIM v0.13.0"), so anyone who
+    # needs the engine version still finds it.
+    out=$(nvim_info "$@") || exit
+    printf 'rustim %s\n' "$(rustim_version)"
+    printf '%s\n' "$out" | sed -e '1s/^/Based on /' -e 's/"nvim -V1 -v"/"rustim -V1 -v"/'
+    exit 0
+    ;;
+  help)
+    out=$(nvim_info "$@") || exit
+    cat <<EOF
+rustim $(rustim_version), a Neovim distribution for Rust
+
+Usage:
+  rustim [options] [file ...]
+  rustim ssh [user@]host[:port]     shell on host; \`redit file\` there opens it here
+  rustim edit [user@]host:/path ... edit remote files in this rustim
+EOF
+    printf '%s\n' "$out" | sed -e '/^Usage:$/d' -e '/^  nvim \[options\]/d'
+    exit 0
+    ;;
+esac
+
 exec nvim "$@"

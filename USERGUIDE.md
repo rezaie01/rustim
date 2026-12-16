@@ -100,7 +100,33 @@ rustim           # or `nvim`, if you installed with --as-default and have nvim o
   on the remote shell. See [docs/REMOTE.md](docs/REMOTE.md).
 - Plugins are already installed and pinned by `lazy-lock.json`.
 - On first interactive start, Mason installs `codelldb`, `taplo`, `stylua` and `lua-language-server` in the background. Check progress with `:Mason`.
-- Health check: `:checkhealth` (or `:checkhealth lazy`, `:checkhealth rustaceanvim`).
+- Health check: `:checkhealth rustim` (rustim version, base Neovim, trust, tools), `:checkhealth` (or `:checkhealth lazy`, `:checkhealth rustaceanvim`).
+
+### rustim and Neovim
+
+rustim is to Neovim what Neovim is to Vim: built on it, with its own name.
+Wherever you see the editor itself, it says rustim:
+
+| Where | Shows |
+|-------|-------|
+| `rustim --version` / `-v` | `rustim v0.2.0`, then `Based on NVIM v0.13.0` and Neovim's build info (`-V1 -v` for more) |
+| `rustim --help` | rustim usage, `rustim ssh`, `rustim edit`, then Neovim's options (the same set) |
+| Start (no file) | rustim start screen; `:RustimIntro` opens it again |
+| Terminal title | `file [+] — rustim`; remote files as `[remote] name`, never `user@host` |
+| `:RustimVersion` | the same lines as `rustim --version`, plus platform and config path |
+| `:checkhealth rustim`, `:help rustim` | rustim's own health check and help page |
+
+The version comes from the `VERSION` file in the config folder. Where the name
+is about the engine, it stays Neovim, on purpose: the process is `nvim`,
+`:version` and `:intro` are Neovim's, `has('nvim')` is true, `$NVIM` is set in
+`:terminal`, LSP servers see the client "Neovim", and Neovim's own error
+messages (`nvim: Unknown option`, `Type :qa … to exit Nvim`) are unchanged.
+
+Settings that used to be read only from `NVIM_*` variables now also have a
+`RUSTIM_*` name, which wins when both are set: `RUSTIM_TRUSTED_ROOTS`,
+`RUSTIM_TRUECOLOR`, `RUSTIM_NERD_FONT`, `RUSTIM_CLIPBOARD`. An empty
+`RUSTIM_TRUSTED_ROOTS=` ignores `NVIM_TRUSTED_ROOTS`; the two lists are never
+merged.
 
 ---
 
@@ -116,7 +142,7 @@ rust-analyzer runs a crate's `build.rs` and proc-macros, which means it executes
 
 ### Trusted locations
 1. **Static roots:** `~/dev`, `~/projects`, `~/work` (only once these folders exist).
-2. **Session-only, via env var:** `NVIM_TRUSTED_ROOTS=/path/a:/path/b nvim`
+2. **Session-only, via env var:** `RUSTIM_TRUSTED_ROOTS=/path/a:/path/b rustim` (the old `NVIM_TRUSTED_ROOTS` still works)
 3. **Saved list,** managed from inside Neovim:
 
 | Command | Key | Effect |
@@ -298,10 +324,10 @@ The same config runs on Linux (WSL included) and macOS, in any terminal, over SS
 
 | Topic | Behaviour | Override |
 |---|---|---|
-| Colours | Nvim detects truecolor itself (also through tmux/SSH). Without it, every theme colour falls back to the nearest of the 256 xterm colours | `NVIM_TRUECOLOR=1` / `0` |
-| Icons | Auto-detected: Nerd Font glyphs only when a Nerd Font is installed locally (fontconfig on Linux/BSD, font dirs on macOS/Windows) or in terminals with built-in Nerd Font symbols (kitty, Ghostty, WezTerm). Off on the Linux console, Windows console host and macOS Terminal; kept on over SSH/WSL (client fonts are unknowable). When off, `which-key`, `mini.icons`, `lualine`, `blink.cmp` and `grug-far`/`quicker` use plain ASCII/text | `NVIM_NERD_FONT=1` / `0` |
+| Colours | Nvim detects truecolor itself (also through tmux/SSH). Without it, every theme colour falls back to the nearest of the 256 xterm colours | `RUSTIM_TRUECOLOR=1` / `0` |
+| Icons | Auto-detected: Nerd Font glyphs only when a Nerd Font is installed locally (fontconfig on Linux/BSD, font dirs on macOS/Windows) or in terminals with built-in Nerd Font symbols (kitty, Ghostty, WezTerm). Off on the Linux console, Windows console host and macOS Terminal; kept on over SSH/WSL (client fonts are unknowable). When off, `which-key`, `mini.icons`, `lualine`, `blink.cmp` and `grug-far`/`quicker` use plain ASCII/text | `RUSTIM_NERD_FONT=1` / `0` |
 | Borders | Rounded; single lines on the Linux console or a non-UTF-8 locale | — |
-| Clipboard | Local: wl-copy / xclip / pbcopy / win32yank / clip.exe. Over SSH: copy goes to *your* machine via OSC 52; `Space p` pastes the last yank | `NVIM_CLIPBOARD=osc52` / `system` |
+| Clipboard | Local: wl-copy / xclip / pbcopy / win32yank / clip.exe. Over SSH: copy goes to *your* machine via OSC 52; `Space p` pastes the last yank | `RUSTIM_CLIPBOARD=osc52` / `system` |
 | Function keys | Every `F` key has a `Space` alternative (see Debugging) | — |
 | Alt keys | `Alt-j/k` also as `Space r m` / `Space r M` | — |
 | Windows (planned, untested) | PowerShell 7 as `:!` shell; `NVIM_TRUSTED_ROOTS` separated with `;`; trust paths compared case-insensitively; telescope-fzf-native built with cmake | — |
@@ -332,12 +358,16 @@ tmux: add `set -g set-clipboard on` and `set -as terminal-features ',*:RGB'` to 
 ```
 ~/.config/rustim -> ~/myprojects/rustim     (or ~/.config/nvim with --as-default)
 ├── install.sh             installer (links, backups, uninstall; never overwrites)
-├── bin/rustim             launcher: NVIM_APPNAME=rustim, `rustim <sub>` -> bin/rustim-<sub>
+├── VERSION                rustim's version (shown by `rustim --version`, :RustimVersion)
+├── bin/rustim             launcher: NVIM_APPNAME=rustim, --version/--help, `rustim <sub>` -> bin/rustim-<sub>
+├── doc/rustim.txt         :help rustim
 ├── docs/                  REMOTE.md (SSH editing), ROADMAP.md
 ├── init.lua               lazy.nvim bootstrap & setup
 ├── lazy-lock.json         pinned plugin commits (commit this!)
 └── lua/
     ├── config/
+    │   ├── identity.lua   rustim name, version, terminal title, :RustimVersion
+    │   ├── startscreen.lua  rustim start screen (:RustimIntro)
     │   ├── platform.lua   OS + terminal differences (paths, clipboard, colours, icons)
     │   ├── run_gate.lua   trust check for every cargo / debugger start
     │   ├── jj.lua         Jujutsu commands + statusline
@@ -347,6 +377,7 @@ tmux: add `set -g set-clipboard on` and `set -as terminal-features ',*:RGB'` to 
     │   ├── trust.lua      trust logic + :Trust commands
     │   ├── rust_library.lua  rust-analyzer in dependency / std sources
     │   └── ui_select.lua  vim.ui.select via Telescope
+    ├── rustim/health.lua  :checkhealth rustim
     └── plugins/           one file per area (ui, treesitter, telescope,
                            completion, lsp, mason, rust, dap, format,
                            test, multibuffer, autopairs)

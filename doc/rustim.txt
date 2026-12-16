@@ -1,0 +1,47 @@
+*rustim.txt*    rustim — hardened Neovim distribution for Rust
+
+==============================================================================
+1. Identity                                                  *rustim*
+                                                             *rustim-identity*
+
+rustim is a hardened, batteries-included Neovim distribution for Rust
+development. Just as Neovim builds on Vim with its own identity, rustim builds
+on Neovim (requires Neovim >= 0.12.3) and presents its own CLI (`rustim
+--version`, `rustim -V1 -v`, `rustim --help`), start screen, terminal/window
+title (showing `[remote] <file>` or `terminal` without exposing `user@host`),
+version command, and health check.
+
+Full documentation lives in `USERGUIDE.md` in your rustim config directory.
+
+==============================================================================
+2. Commands                                                  *rustim-commands*
+
+:RustimVersion                                               *:RustimVersion*
+    Show the rustim version (from the `VERSION` file), base Neovim version,
+    LuaJIT version, platform, and config path.
+
+:RustimIntro                                                 *:RustimIntro*
+    Open the rustim start screen in the current window.
+
+:checkhealth rustim
+    Run rustim's health check (version, Neovim >= 0.12.3, platform, trust
+    status, and Rust tool paths). Never executes tools in untrusted cwds.
+
+:Trust / :TrustFile / :Untrust / :TrustList
+    Manage trusted code roots (required before rust-analyzer, crates.nvim,
+    cargo run/test, or DAP launch).
+
+==============================================================================
+3. Environment variables                                     *rustim-env*
+
+rustim accepts `RUSTIM_*` environment variables and falls back to the
+corresponding `NVIM_*` variable when the `RUSTIM_*` variable is unset. If both
+are set, `RUSTIM_*` wins (never unioned; setting `RUSTIM_TRUSTED_ROOTS=""`
+clears env roots even if `NVIM_TRUSTED_ROOTS` is set).
+
+  RUSTIM_TRUECOLOR      (fallback: NVIM_TRUECOLOR)      1 / 0
+  RUSTIM_NERD_FONT      (fallback: NVIM_NERD_FONT)      1 / 0
+  RUSTIM_CLIPBOARD      (fallback: NVIM_CLIPBOARD)      osc52 / system
+  RUSTIM_TRUSTED_ROOTS  (fallback: NVIM_TRUSTED_ROOTS)  colon-separated roots
+
+ vim:tw=78:ts=8:ft=help:norl:

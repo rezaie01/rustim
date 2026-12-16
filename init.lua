@@ -6,6 +6,8 @@ require("config.platform").setup() -- OS + terminal differences, before anything
 require("config.options")
 require("config.keymaps")
 require("config.autocmds")
+require("config.identity").setup()
+require("config.startscreen").setup()
 require("config.trust").setup_commands()
 require("config.jj").setup()
 require("config.rust_library").setup()
