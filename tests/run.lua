@@ -809,6 +809,27 @@ test("trust: vim.g.rustim_trusted_roots replaces the default roots; bad values k
   if not ok then error(err, 0) end
 end)
 
+test("lockfile: own plugins go to lua/user/lazy-lock.json; the repo's pins win there", function()
+  local L = require("config.lockfile")
+  local dir = tmp .. "/lock"
+  local user = dir .. "/user"
+  vim.fn.mkdir(user, "p")
+  local repo = dir .. "/lazy-lock.json"
+  vim.fn.writefile({ '{ "a.nvim": { "branch": "main", "commit": "new" } }' }, repo)
+  eq(L.resolve(repo, user), repo, "no lua/user/plugins -> repo lockfile")
+  eq(vim.uv.fs_stat(user .. "/lazy-lock.json"), nil, "and no user lockfile is made")
+
+  vim.fn.mkdir(user .. "/plugins", "p")
+  vim.fn.writefile({ '{ "a.nvim": { "branch": "main", "commit": "old" },',
+    '  "mine.nvim": { "branch": "main", "commit": "m1" } }' }, user .. "/lazy-lock.json")
+  local path = L.resolve(repo, user)
+  eq(path, user .. "/lazy-lock.json", "own plugins -> user lockfile")
+  local data = vim.json.decode(table.concat(vim.fn.readfile(path), "\n"))
+  eq(data["a.nvim"].commit, "new", "repo pin wins")
+  eq(data["mine.nvim"].commit, "m1", "own plugin kept")
+  eq(vim.fn.readfile(repo), { '{ "a.nvim": { "branch": "main", "commit": "new" } }' }, "repo lockfile untouched")
+end)
+
 -- Cleanup temp directory
 vim.fn.delete(tmp, "rf")
 

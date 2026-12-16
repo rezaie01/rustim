@@ -53,6 +53,8 @@ end
 
 require("lazy").setup({
   spec = spec,
+  -- With your own plugins, lazy writes lua/user/lazy-lock.json, not the repo's.
+  lockfile = require("config.lockfile").resolve(vim.fn.stdpath("config") .. "/lazy-lock.json", user_dir),
   rocks = { enabled = false },          -- no LuaRocks supply-chain surface
   checker = { enabled = false },        -- never auto-check upstream
   change_detection = { notify = false },

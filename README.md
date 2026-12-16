@@ -149,6 +149,9 @@ git diff lazy-lock.json
 # check upstream changes for each moved SHA, then commit; or revert with :Lazy restore
 ```
 
+With your own plugins in `lua/user/plugins/`, lazy.nvim writes
+`lua/user/lazy-lock.json` instead (see [USERGUIDE §13](USERGUIDE.md)).
+
 ## Tests
 
 ```sh

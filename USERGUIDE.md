@@ -345,6 +345,7 @@ tmux: add `set -g set-clipboard on` and `set -as terminal-features ',*:RGB'` to 
     │   ├── keymaps.lua    global keys
     │   ├── autocmds.lua   yank highlight, LSP keys
     │   ├── trust.lua      trust logic + :Trust commands
+    │   ├── lockfile.lua   which lazy-lock.json lazy.nvim uses (repo or lua/user)
     │   ├── rust_library.lua  rust-analyzer in dependency / std sources
     │   └── ui_select.lua  vim.ui.select via Telescope
     └── plugins/           one file per area (ui, treesitter, telescope,
@@ -377,6 +378,10 @@ rustim still starts.
 - `vim.g.rustim_trusted_roots = { "~/code", "~/work" }` **replaces** the default
   trusted folders `~/dev`, `~/projects`, `~/work`. `NVIM_TRUSTED_ROOTS` still adds
   to whatever list is in use.
-- Extra plugins are written to `lazy-lock.json` like rustim's own. That file is
-  part of the repo, so check `git diff lazy-lock.json` before you commit.
+- Once `lua/user/plugins/` exists, lazy.nvim records commits in
+  `lua/user/lazy-lock.json` (ignored by git), not in the repo's `lazy-lock.json`.
+  On every start rustim copies its own pins from the repo file into it, so
+  rustim's plugins stay pinned and a `git pull` that moves a pin moves it for
+  you too. To change rustim's own pins (as a maintainer), move
+  `lua/user/plugins/` aside first, so `:Lazy update` writes the repo file.
 - With `install.sh --copy`, edit `lua/user/` in the copy (`~/.config/rustim`).
