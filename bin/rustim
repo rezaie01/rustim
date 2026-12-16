@@ -1,0 +1,46 @@
+#!/bin/sh
+# rustim launcher.
+#
+#   rustim [nvim arguments]   start Neovim with the rustim config
+#   rustim ssh <host> ...     open a shell on <host> inside rustim; files on
+#                             the remote machine open in your local rustim
+#                             (see docs/REMOTE.md)
+#   rustim <subcommand> ...   any other bin/rustim-<subcommand> next to this file
+#
+# Neovim chooses its config folder from NVIM_APPNAME. Setting it to "rustim"
+# makes Neovim read ~/.config/rustim and keep its plugins and state in
+# ~/.local/share/rustim and ~/.local/state/rustim, apart from a plain `nvim`.
+# If you installed with --as-default, `nvim` and `rustim` are the same thing.
+
+set -eu
+
+: "${NVIM_APPNAME:=rustim}"
+export NVIM_APPNAME
+
+# Find our own folder, even when called through the ~/.local/bin symlink.
+self=$0
+while [ -L "$self" ]; do
+  target=$(readlink -- "$self")
+  case $target in
+    /*) self=$target ;;
+    *)  self=$(dirname -- "$self")/$target ;;
+  esac
+done
+here=$(cd -P -- "$(dirname -- "$self")" && pwd -P)
+
+# Subcommands are separate scripts named rustim-<name>. Only plain lowercase
+# names are looked up, so an argument such as "../x" or "-c" is never treated
+# as a program to run; it is passed to Neovim as usual.
+if [ $# -gt 0 ]; then
+  case $1 in
+    *[!a-z]*|'') ;;
+    *)
+      if [ -x "$here/rustim-$1" ]; then
+        sub=$1; shift
+        exec "$here/rustim-$sub" "$@"
+      fi
+      ;;
+  esac
+fi
+
+exec nvim "$@"

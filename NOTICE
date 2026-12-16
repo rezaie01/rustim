@@ -1,0 +1,6 @@
+rustim
+Copyright (c) 2026 rezaie01 (habi)
+
+This product is licensed under the Apache License, Version 2.0 (see LICENSE).
+The plugins rustim installs at runtime are separate works under their own
+licenses; they are fetched by lazy.nvim and are not part of this distribution.

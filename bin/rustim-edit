@@ -1,0 +1,53 @@
+#!/usr/bin/env sh
+# rustim-edit — Edit one or more remote files over SSH using local rustim.
+#
+# Zero remote editor dependencies: the remote machine only needs POSIX /bin/sh
+# and standard coreutils (cat, dd, cksum, rm).
+#
+# Usage:
+#   rustim-edit [user@]host:/path/to/file [...]
+#   rustim-edit rustim-ssh://[user@]host[:port]//abs/path [...]
+#
+# Environment:
+#   RUSTIM_NVIM     Override Neovim binary (default: nvim)
+#   NVIM_APPNAME    Defaults to "rustim" if ~/.config/rustim exists and unset.
+set -eu
+
+if [ "$#" -lt 1 ] || [ "$1" = "-h" ] || [ "$1" = "--help" ]; then
+  printf "Usage: rustim-edit [user@]host:/path [...]\n" >&2
+  exit 2
+fi
+
+export NVIM_APPNAME="${NVIM_APPNAME:-rustim}"
+
+# Convert scp-style `user@host:/path` arguments into canonical `rustim-ssh://`
+# URIs so Neovim's BufReadCmd opens them directly on startup.
+set -- "$@"
+args_count=$#
+i=0
+while [ "$i" -lt "$args_count" ]; do
+  arg=$1
+  shift
+  case "$arg" in
+    rustim-ssh://*)
+      set -- "$@" "$arg"
+      ;;
+    -*)
+      printf "rustim-edit: refusing target starting with '-': %s\n" "$arg" >&2
+      exit 2
+      ;;
+    *:*)
+      auth=${arg%%:*}
+      path=${arg#*:}
+      set -- "$@" "rustim-ssh://${auth}/${path}"
+      ;;
+    *)
+      printf "rustim-edit: expected 'host:/path' or 'rustim-ssh://...': %s\n" "$arg" >&2
+      exit 2
+      ;;
+  esac
+  i=$((i + 1))
+done
+
+NVIM_BIN="${RUSTIM_NVIM:-nvim}"
+exec "$NVIM_BIN" -- "$@"

@@ -1,0 +1,35 @@
+#!/usr/bin/env sh
+# rustim-ssh — Open an interactive SSH session inside local rustim.
+#
+# Why this exists:
+#   When you SSH into a remote host that has no Neovim or Vim, launching your
+#   SSH session through `rustim-ssh user@host` opens it in a local rustim
+#   `:terminal` over a shared SSH ControlMaster socket and arms `RUSTIM_NONCE`.
+#   Inside that remote shell, running `redit <file>` opens the remote file
+#   directly in your local rustim instance.
+#
+# Usage:
+#   rustim-ssh [user@]host[:port]
+#
+# Environment:
+#   RUSTIM_NVIM     Override Neovim binary (default: nvim)
+#   NVIM_APPNAME    Defaults to "rustim" if ~/.config/rustim exists and unset.
+set -eu
+
+if [ "$#" -lt 1 ] || [ "$1" = "-h" ] || [ "$1" = "--help" ]; then
+  printf "Usage: rustim-ssh [user@]host[:port]\n" >&2
+  exit 2
+fi
+
+target=$1
+case "$target" in
+  -*)
+    printf "rustim-ssh: refusing host starting with '-': %s\n" "$target" >&2
+    exit 2
+    ;;
+esac
+
+export NVIM_APPNAME="${NVIM_APPNAME:-rustim}"
+
+NVIM_BIN="${RUSTIM_NVIM:-nvim}"
+RUSTIM_SSH_TARGET="$target" exec "$NVIM_BIN" -c 'lua require("config.remote").open_shell(vim.env.RUSTIM_SSH_TARGET)'
