@@ -31,7 +31,31 @@ local function real(p)
   p = vim.fn.fnamemodify(vim.fn.expand(p), ":p")
   -- resolve symlinks so ~/dev/link -> /tmp/evil is NOT trusted
   -- canon(): forward slashes, no trailing slash, lower-case on Windows
-  return platform.canon(vim.uv.fs_realpath(p) or p)
+  local rp = vim.uv.fs_realpath(p)
+  if rp then return platform.canon(rp) end
+  -- Path does not exist yet (e.g. unsaved new file under macOS /tmp -> /private/tmp).
+  -- Resolve the nearest existing ancestor, but refuse dangling symlinks so a symlink
+  -- planted inside a trusted dir can never pull an untrusted target into trust.
+  local cur = platform.canon(p)
+  if not cur then return nil end
+  local tail = {}
+  while cur do
+    local lst = vim.uv.fs_lstat(cur)
+    if lst and lst.type == "link" then return nil end
+    local crp = vim.uv.fs_realpath(cur)
+    if crp then
+      local base = platform.canon(crp)
+      for i = #tail, 1, -1 do
+        base = (base == "/" and "" or base) .. "/" .. tail[i]
+      end
+      return platform.canon(base)
+    end
+    local parent = vim.fs.dirname(cur)
+    if not parent or parent == cur then break end
+    tail[#tail + 1] = vim.fs.basename(cur)
+    cur = parent
+  end
+  return platform.canon(p)
 end
 
 -- { dirs = { [path]=true }, files = { [path]=true } }
@@ -79,9 +103,14 @@ function M.is_trusted(path)
   path = real(path)
   if not path then return false end
   -- Temporary local mirrors created for remote SSH editing must never be trusted,
-  -- even if a user trusted TMPDIR or stdpath("run").
-  local run_dir = real(vim.fn.stdpath("run") .. "/rustim-remote")
-  if run_dir and under(path, run_dir) then return false end
+  -- even if a user trusted TMPDIR, stdpath("run"), or stdpath("state").
+  for _, kind in ipairs({ "run", "state" }) do
+    local base = vim.fn.stdpath(kind)
+    if base and base ~= "" then
+      local mdir = real(base .. "/rustim-remote")
+      if mdir and under(path, mdir) then return false end
+    end
+  end
   local d = load()
   if d.files[path] then return true end
   for root in pairs(d.dirs) do

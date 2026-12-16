@@ -287,7 +287,7 @@ Works in a **trusted** repository that has a `.jj` folder (jj's repo config can 
 
 ## 10c. Other systems & terminals
 
-The same config runs on Linux, macOS, Windows and WSL, in any terminal, over SSH and in tmux. All differences live in `lua/config/platform.lua`.
+The same config runs on Linux (WSL included) and macOS, in any terminal, over SSH and in tmux. All differences live in `lua/config/platform.lua`. Native Windows is on the [roadmap](docs/ROADMAP.md): the Windows rows below describe code that exists but is not tested or supported yet.
 
 | Topic | Behaviour | Override |
 |---|---|---|
@@ -297,7 +297,7 @@ The same config runs on Linux, macOS, Windows and WSL, in any terminal, over SSH
 | Clipboard | Local: wl-copy / xclip / pbcopy / win32yank / clip.exe. Over SSH: copy goes to *your* machine via OSC 52; `Space p` pastes the last yank | `NVIM_CLIPBOARD=osc52` / `system` |
 | Function keys | Every `F` key has a `Space` alternative (see Debugging) | — |
 | Alt keys | `Alt-j/k` also as `Space r m` / `Space r M` | — |
-| Windows | PowerShell 7 as `:!` shell; `NVIM_TRUSTED_ROOTS` separated with `;`; trust paths compared case-insensitively; telescope-fzf-native built with cmake | — |
+| Windows (planned, untested) | PowerShell 7 as `:!` shell; `NVIM_TRUSTED_ROOTS` separated with `;`; trust paths compared case-insensitively; telescope-fzf-native built with cmake | — |
 | rust-analyzer | Always `$CARGO_HOME/bin` (or `~/.cargo/bin`), `.exe` on Windows; never from PATH or Mason | `CARGO_HOME` |
 | codelldb | Mason's build for the OS (`liblldb.so` / `.dylib` / `.dll`) | — |
 

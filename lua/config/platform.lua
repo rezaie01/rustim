@@ -139,14 +139,24 @@ function M.nerd_font_installed()
   if M.is_ssh or M.is_wsl then return nil end
   if M.is_mac or M.is_win then
     local dirs, readable = font_dirs(), false
-    for _, dir in ipairs(dirs) do
+    local function scan_dir(dir, depth)
       local fd = vim.uv.fs_scandir(dir)
-      if fd then
-        readable = true
-        for name in function() return (vim.uv.fs_scandir_next(fd)) end do
-          if M.is_nerd_font_name(name) then return true end
+      if not fd then return false end
+      readable = true
+      while true do
+        local name, typ = vim.uv.fs_scandir_next(fd)
+        if not name then break end
+        if M.is_nerd_font_name(name) then return true end
+        if depth > 0 and (typ == "directory" or typ == "link" or typ == nil) then
+          local sub = dir .. "/" .. name
+          local st = typ == "directory" and { type = "directory" } or vim.uv.fs_stat(sub)
+          if st and st.type == "directory" and scan_dir(sub, depth - 1) then return true end
         end
       end
+      return false
+    end
+    for _, dir in ipairs(dirs) do
+      if scan_dir(dir, 1) then return true end
     end
     if readable then return false end
     return nil

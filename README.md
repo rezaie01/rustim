@@ -16,10 +16,13 @@ has three goals:
 3. **Readable.** Every module explains *why* it does what it does, so you can
    audit it, learn from it, or take parts of it into your own config.
 
-Requires **Neovim >= 0.12.3** (fix for CVE-2026-11487). Runs on Linux, macOS,
-Windows and WSL, in any terminal (see [USERGUIDE §10c](USERGUIDE.md)).
+Requires **Neovim >= 0.12.3** (fix for CVE-2026-11487). Runs the same on Linux
+(WSL included) and macOS, in any terminal (see [USERGUIDE §10c](USERGUIDE.md)).
+Native Windows is planned, not supported yet: see [docs/ROADMAP.md](docs/ROADMAP.md).
 For Rust work: rustup (rust-analyzer, rustfmt, clippy), cargo, gcc/make, and the
-tree-sitter CLI.
+tree-sitter CLI. On macOS, gcc/make come with the Xcode Command Line Tools
+(`xcode-select --install`); Neovim and the tree-sitter CLI from Homebrew
+(`brew install neovim tree-sitter-cli`).
 
 ## Install
 
@@ -34,6 +37,14 @@ By default rustim installs **next to** your current Neovim config, not over it.
 It links the checkout to `~/.config/rustim` and puts a `rustim` command into
 `~/.local/bin`. That command runs Neovim with `NVIM_APPNAME=rustim`, and plain
 `nvim` keeps your old setup.
+
+The installer warns if `~/.local/bin` is not on your `PATH`. On macOS it is
+not by default. Add it once, for zsh (the macOS default shell) or bash:
+
+```sh
+echo 'export PATH="$HOME/.local/bin:$PATH"' >> ~/.zprofile   # zsh
+echo 'export PATH="$HOME/.local/bin:$PATH"' >> ~/.profile    # bash / sh
+```
 
 | Option | Effect |
 |---|---|

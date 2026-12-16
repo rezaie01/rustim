@@ -33,11 +33,11 @@ rustim ssh user@host
 
 This opens an interactive SSH session inside a local `rustim` `:terminal` buffer over a shared SSH `ControlMaster` socket (so you only authenticate once) and sets a random per-session `RUSTIM_NONCE` in the remote shell.
 
-Inside that remote shell, `redit` is injected **purely in memory** (zero files written to the remote machine — works even on a fresh Arch Linux install or a read-only home directory):
+Inside that remote shell, `redit` is injected automatically (purely in memory on `bash`/`fish`/`sh`, or via a short-lived private `0700` temp `ZDOTDIR` removed before `.zshrc` runs on `zsh` — works even on a fresh Arch Linux install or a read-only `$HOME`):
 
 - `redit <file>` — opens `<file>` (relative to your live remote working directory) in a local `rustim` split.
 - `redit` (no arguments) — opens `:RemoteBrowse` on your current remote directory.
-- **Supported shells for zero-file injection:** `bash` (via `--rcfile /dev/fd/3`, preserving `~/.bashrc` and tracking live `cwd` via `PROMPT_COMMAND`), `fish` (`-C`), and `sh`/`dash`/`ash` (`ENV=/dev/fd/3`). On `zsh` (or if you prefer pasting manually), run `:RemoteHelperSnippet` to copy a one-line `redit()` function, or opt in to `:RemoteInstallHelper` if you want a permanent `~/.local/bin/redit`.
+- **Supported shells for automatic `redit` injection:** `bash` (in-memory via `--rcfile /dev/fd/3`, preserving login profile/`~/.bashrc` and tracking live `cwd` via `PROMPT_COMMAND`), `zsh` (macOS default: private `0700` temp `ZDOTDIR` that sources your `.zshenv`/`.zprofile`/`.zshrc`/`.zlogin`, tracks live `cwd` via `precmd_functions`, restores `ZDOTDIR`, and deletes itself before the first prompt), `fish` (`-C`), and `sh`/`dash`/`ash` (`ENV=/dev/fd/3`). On other shells (or if you prefer pasting manually), run `:RemoteHelperSnippet` to copy a one-line `redit()` function, or opt in to `:RemoteInstallHelper` if you want a permanent `~/.local/bin/redit`.
 - **Root-owned files (`/etc/*`) & full root parity (`root-login`, `sudo`, `su`):**
   Editing root-owned files has the exact same features (open, write, conflict detection, `:w!`, new files, mode preservation) whether you connected as `root`, elevate via `sudo`, or elevate via `su` (including fresh Arch Linux without `sudo`).
   - **Deliberate per-buffer confirmation:** The first write to any privileged buffer (including direct `root` SSH logins) requires typing `yes` at a prompt showing `root` and the exact path. Subsequent `:w` in the same buffer work seamlessly.

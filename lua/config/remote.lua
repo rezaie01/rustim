@@ -595,8 +595,9 @@ function M.read_remote_elevated(spec, route, opts)
     "expected=" .. M.sh_quote(expected),
     'old_umask=$(umask); umask 077',
     'i=0; sdir=""',
+    'tmpbase=${TMPDIR:-/tmp}; tmpbase=${tmpbase%/}; [ -z "$tmpbase" ] && tmpbase=/',
     'while [ "$i" -lt 64 ]; do',
-    '  cand="${TMPDIR:-/tmp}/.rustim.priv.$$.$i"',
+    '  cand="$tmpbase/.rustim.priv.$$.$i"',
     '  if mkdir "$cand" 2>/dev/null; then sdir=$cand; break; fi',
     '  i=$((i + 1))',
     "done",
@@ -619,7 +620,7 @@ function M.read_remote_elevated(spec, route, opts)
   -- Step 2: run read.sh via sudo -S or su root -c, passing ONLY password on stdin.
   local exec_line = route == "sudo"
     and 'sudo -S -p "" /bin/sh "$sdir/read.sh"'
-    or  'su root -c "/bin/sh $sdir/read.sh"'
+    or  ('su root -c ' .. M.sh_quote('/bin/sh ' .. M.sh_quote(sdir .. '/read.sh')))
   local run_script = table.concat({
     "sdir=" .. M.sh_quote(sdir),
     'trap \'rm -rf -- "$sdir"\' EXIT HUP INT TERM',
@@ -684,7 +685,7 @@ function M.write_remote(spec, data, opts)
     'cleanup() { [ -n "$tmp" ] && rm -f -- "$tmp"; }',
     "trap cleanup EXIT HUP INT TERM",
     'make_tmp() {',
-    '  d=$1',
+    '  d=${1%/}; [ -z "$d" ] && d=/',
     '  i=0',
     '  old_umask=$(umask)',
     '  umask 077',
@@ -815,8 +816,9 @@ function M.write_remote_elevated(spec, data, route, opts)
     "expected=" .. qexpected,
     'old_umask=$(umask); umask 077',
     'i=0; sdir=""',
+    'tmpbase=${TMPDIR:-/tmp}; tmpbase=${tmpbase%/}; [ -z "$tmpbase" ] && tmpbase=/',
     'while [ "$i" -lt 64 ]; do',
-    '  cand="${TMPDIR:-/tmp}/.rustim.priv.$$.$i"',
+    '  cand="$tmpbase/.rustim.priv.$$.$i"',
     '  if mkdir "$cand" 2>/dev/null; then sdir=$cand; break; fi',
     '  i=$((i + 1))',
     "done",
@@ -866,7 +868,7 @@ function M.write_remote_elevated(spec, data, route, opts)
 
   local exec_line = route == "sudo"
     and 'sudo -S -p "" /bin/sh "$sdir/commit.sh"'
-    or  'su root -c "/bin/sh $sdir/commit.sh"'
+    or  ('su root -c ' .. M.sh_quote('/bin/sh ' .. M.sh_quote(sdir .. '/commit.sh')))
   local commit_script = table.concat({
     "sdir=" .. M.sh_quote(sdir),
     'trap \'rm -rf -- "$sdir"\' EXIT HUP INT TERM',
@@ -1404,6 +1406,41 @@ function M._shell_bootstrap(nonce)
     'for a in $argv; if string match -q "/*" -- $a; set p $a; else; set p (pwd -P)"/"$a; end; ' ..
     'printf "\\033]1337;RustimEdit=%s;%s;%s\\007" "$RUSTIM_NONCE" "$h" "$p"; end; end'
 
+  local sh_rc = table.concat({
+    fn_body,
+    'exec 3<&-',
+  }, "\n")
+
+  local zsh_env = table.concat({
+    'if [ -n "$RUSTIM_HAD_ZDOTDIR" ]; then ZDOTDIR=$RUSTIM_ORIG_ZDOTDIR; else unset ZDOTDIR; fi',
+    '_rf=${ZDOTDIR:-$HOME}/.zshenv',
+    'if [ -r "$_rf" ]; then . "$_rf"; fi',
+    'if [ "${ZDOTDIR+1}" = 1 ]; then RUSTIM_ORIG_ZDOTDIR=$ZDOTDIR; RUSTIM_HAD_ZDOTDIR=1; else RUSTIM_ORIG_ZDOTDIR=; RUSTIM_HAD_ZDOTDIR=; fi',
+    'ZDOTDIR=$RUSTIM_ZDOT',
+    'unset _rf',
+  }, "\n")
+
+  local zsh_prof = table.concat({
+    'if [ -n "$RUSTIM_HAD_ZDOTDIR" ]; then ZDOTDIR=$RUSTIM_ORIG_ZDOTDIR; else unset ZDOTDIR; fi',
+    '_rf=${ZDOTDIR:-$HOME}/.zprofile',
+    'if [ -r "$_rf" ]; then . "$_rf"; fi',
+    'if [ "${ZDOTDIR+1}" = 1 ]; then RUSTIM_ORIG_ZDOTDIR=$ZDOTDIR; RUSTIM_HAD_ZDOTDIR=1; else RUSTIM_ORIG_ZDOTDIR=; RUSTIM_HAD_ZDOTDIR=; fi',
+    'ZDOTDIR=$RUSTIM_ZDOT',
+    'unset _rf',
+  }, "\n")
+
+  local zsh_rc = table.concat({
+    'if [ -n "$RUSTIM_HAD_ZDOTDIR" ]; then ZDOTDIR=$RUSTIM_ORIG_ZDOTDIR; else unset ZDOTDIR; fi',
+    '[ -n "$RUSTIM_ZDOT" ] && rm -rf -- "$RUSTIM_ZDOT"',
+    'unset RUSTIM_ZDOT RUSTIM_ORIG_ZDOTDIR RUSTIM_HAD_ZDOTDIR',
+    '_rf=${ZDOTDIR:-$HOME}/.zshrc',
+    'if [ -r "$_rf" ]; then . "$_rf"; fi',
+    'unset _rf',
+    fn_body,
+    '__rustim_cwd() { printf "\\033]1337;RustimCwd=%s;%s;%s\\007" "$RUSTIM_NONCE" "$(uname -n)" "$(pwd -P)"; }',
+    'precmd_functions+=(__rustim_cwd)',
+  }, "\n")
+
   local script = table.concat({
     'RUSTIM_NONCE=' .. M.sh_quote(nonce),
     'export RUSTIM_NONCE',
@@ -1413,18 +1450,45 @@ function M._shell_bootstrap(nonce)
     'sh_name="${sh_bin##*/}"',
     'case "$sh_name" in',
     '  bash)',
-    '    if [ -e /dev/fd/3 ] || [ -d /proc/self/fd ]; then',
+    '    if ( [ -r /dev/fd/3 ] ) 3</dev/null 2>/dev/null || [ -d /proc/self/fd ]; then',
     '      exec "$sh_bin" --rcfile /dev/fd/3 -i 3<<\'__RUSTIM_RC__\'',
     bash_rc,
     '__RUSTIM_RC__',
     '    fi',
     '    exec "$sh_bin" -l ;;',
+    '  zsh)',
+    '    _tb=${TMPDIR:-/tmp}; _tb=${_tb%/}; [ -z "$_tb" ] && _tb=/',
+    '    _ou=$(umask); umask 077',
+    '    _i=0; _zd=""',
+    '    while [ "$_i" -lt 64 ]; do',
+    '      _c="$_tb/.rustim.zdot.$$.$_i"',
+    '      if mkdir "$_c" 2>/dev/null; then _zd=$_c; break; fi',
+    '      _i=$((_i + 1))',
+    '    done',
+    '    umask "$_ou"',
+    '    if [ -n "$_zd" ]; then',
+    '      RUSTIM_ZDOT=$_zd',
+    '      RUSTIM_ORIG_ZDOTDIR=${ZDOTDIR-}',
+    '      RUSTIM_HAD_ZDOTDIR=${ZDOTDIR+1}',
+    '      export RUSTIM_ZDOT RUSTIM_ORIG_ZDOTDIR RUSTIM_HAD_ZDOTDIR',
+    '      cat > "$_zd/.zshenv" <<\'__RUSTIM_ZENV__\'',
+    zsh_env,
+    '__RUSTIM_ZENV__',
+    '      cat > "$_zd/.zprofile" <<\'__RUSTIM_ZPROF__\'',
+    zsh_prof,
+    '__RUSTIM_ZPROF__',
+    '      cat > "$_zd/.zshrc" <<\'__RUSTIM_ZRC__\'',
+    zsh_rc,
+    '__RUSTIM_ZRC__',
+    '      if [ -t 0 ]; then ZDOTDIR="$_zd" exec "$sh_bin" -l -i; else ZDOTDIR="$_zd" exec "$sh_bin" -l -i +Z; fi',
+    '    fi',
+    '    exec "$sh_bin" -l ;;',
     '  fish)',
     '    exec "$sh_bin" -C ' .. M.sh_quote(fish_init) .. ' ;;',
     '  sh|dash|ash)',
-    '    if [ -d /proc/self/fd ]; then',
+    '    if ( [ -r /dev/fd/3 ] ) 3</dev/null 2>/dev/null || [ -d /proc/self/fd ]; then',
     '      ENV=/dev/fd/3 exec "$sh_bin" -i 3<<\'__RUSTIM_RC__\'',
-    fn_body,
+    sh_rc,
     '__RUSTIM_RC__',
     '    fi',
     '    exec "$sh_bin" -l ;;',

@@ -26,6 +26,11 @@ These are ideas, not promises. Open an issue to discuss one before you build it.
   trusted there (if a toolchain is present), or a local, read-only, incremental
   mirror of the project that local tools can index. Remote code still never
   runs locally without `:Trust`.
+- **Native Windows.** Today rustim supports Linux (WSL included) and macOS.
+  Windows needs: an installer that is not POSIX sh (PowerShell), launchers
+  instead of the `bin/` shell scripts, and a remote-editing transport without
+  OpenSSH ControlMaster, which Windows' OpenSSH does not offer. Parts of
+  `lua/config/platform.lua` already handle Windows paths; they are untested.
 - **Trust audit view.** One screen that shows why a buffer is or is not trusted
   and which parent `.cargo/config.toml` / `rust-toolchain.toml` files apply.
 
