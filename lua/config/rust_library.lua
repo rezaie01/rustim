@@ -11,9 +11,35 @@
 local trust = require("config.trust")
 local M = {}
 
+-- Resolve symlinks even when `p` does not exist yet (a crate rust-analyzer
+-- names before cargo unpacked it): resolve the deepest ancestor that exists
+-- and append the rest. Without this, macOS's /var -> /private/var made
+-- CARGO_HOME resolve but the file path not, so nothing ever matched.
+-- Returns nil when the answer cannot be trusted: a component that exists but
+-- does not resolve (a dangling or looping symlink, which could point anywhere
+-- once created) or a ".." in the part that could not be resolved.
+local function resolve(p)
+  local full = vim.uv.fs_realpath(p)
+  if full then return full end
+  local tail = {}
+  local dir = p
+  while true do
+    if vim.uv.fs_lstat(dir) then return nil end -- exists but did not resolve
+    local parent = vim.fs.dirname(dir)
+    local name = vim.fs.basename(dir)
+    if name == ".." then return nil end
+    if name ~= "" and name ~= "." then table.insert(tail, 1, name) end
+    if not parent or parent == dir then return nil end
+    dir = parent
+    full = vim.uv.fs_realpath(dir)
+    if full then return full .. "/" .. table.concat(tail, "/") end
+  end
+end
+
 local function real(p)
+  local r = resolve(p)
   -- canon(): forward slashes + lower-case on Windows, so prefix checks work on every OS
-  return require("config.platform").canon(vim.uv.fs_realpath(p) or p)
+  return r and require("config.platform").canon(r)
 end
 
 --- Is `path` (symlinks resolved) part of a registry crate, git dependency or
@@ -23,11 +49,15 @@ end
 function M.is_library(path)
   if type(path) ~= "string" or path == "" then return false end
   path = real(path)
+  if not path then return false end
   local cargo = real(vim.env.CARGO_HOME or (vim.uv.os_homedir() .. "/.cargo"))
   local rustup = real(vim.env.RUSTUP_HOME or (vim.uv.os_homedir() .. "/.rustup"))
-  for _, dir in ipairs({ cargo .. "/registry/src/", cargo .. "/git/checkouts/" }) do
-    if vim.startswith(path, dir) then return true end
+  if cargo then
+    for _, dir in ipairs({ cargo .. "/registry/src/", cargo .. "/git/checkouts/" }) do
+      if vim.startswith(path, dir) then return true end
+    end
   end
+  if not rustup then return false end
   local toolchains = rustup .. "/toolchains/"
   return vim.startswith(path, toolchains)
     and path:sub(#toolchains + 1):match("^[^/]+/lib/rustlib/src/") ~= nil

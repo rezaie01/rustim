@@ -397,6 +397,8 @@ browse = function(dir, opts)
     cwd = opts.cwd or dir,
     select_buffer = opts.select_buffer or false,
     respect_gitignore = false,
+    follow_symlinks = true, -- list linked folders (fd skips links otherwise)
+    create_from_prompt = false, -- <CR> never creates a file; <A-c> does
     prompt_title = M.BROWSER_TITLE,
     attach_mappings = browser_mappings,
   })

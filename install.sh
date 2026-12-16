@@ -95,6 +95,75 @@ is_our_link() {
   [ -L "$1" ] && [ "$(link_target "$1")" = "$SRC" ]
 }
 
+# Resolve a symlink's immediate target to a path (relative targets are resolved
+# against the symlink's directory). Fails if $1 is not a symlink.
+resolve_link_path() {
+  [ -L "$1" ] || return 1
+  rl_t=$(link_target "$1")
+  case $rl_t in
+    '') return 1 ;;
+    /*) printf '%s\n' "$rl_t" ;;
+    *)  printf '%s\n' "$(dirname -- "$1")/$rl_t" ;;
+  esac
+}
+
+# True if $1 is a rustim checkout or unpacked release directory.
+is_rustim_tree() {
+  [ -d "$1" ] && [ -f "$1/init.lua" ] && [ -f "$1/bin/rustim" ] && [ -f "$1/deps.lock" ]
+}
+
+# True if $1 is an unpacked rustim release tree (not a git/jj checkout).
+is_rustim_release_tree() {
+  is_rustim_tree "$1" && [ ! -e "$1/.git" ] && [ ! -e "$1/.jj" ]
+}
+
+# True if dotted version $2 (new) is >= $1 (old), refusing downgrades or unknown versions.
+can_upgrade_versions() {
+  cu_old=${1#v} cu_new=${2#v}
+  case $cu_old in ''|*[!0-9.]*) return 1 ;; esac
+  case $cu_new in ''|*[!0-9.]*) return 1 ;; esac
+  version_ge "$cu_new" "$cu_old"
+}
+
+# True if $1 is a symlink pointing to another rustim release or checkout tree.
+is_rustim_config_link() {
+  [ -L "$1" ] || return 1
+  rl_dir=$(resolve_link_path "$1") || return 1
+  is_rustim_tree "$rl_dir"
+}
+
+# True if $1 is a symlink pointing to bin/rustim inside an upgradeable rustim release tree.
+is_rustim_launcher_link() {
+  [ -L "$1" ] || return 1
+  rl_bin=$(resolve_link_path "$1") || return 1
+  case $rl_bin in
+    */bin/rustim)
+      rl_tree=$(dirname -- "$(dirname -- "$rl_bin")")
+      is_rustim_release_tree "$rl_tree" &&
+        can_upgrade_versions "$(tree_version "$rl_tree")" "$(tree_version "$SRC")"
+      ;;
+    *) return 1 ;;
+  esac
+}
+
+# Short version label for a rustim tree (from VERSION, else release dir name).
+tree_version() {
+  tv_ver= tv_cr=$(printf '\r')
+  if [ -r "$1/VERSION" ]; then
+    IFS= read -r tv_ver < "$1/VERSION" || :
+    tv_ver=${tv_ver%"$tv_cr"}
+  fi
+  if [ -z "$tv_ver" ]; then
+    tv_base=$(basename -- "$1")
+    tv_ver=$(printf '%s\n' "$tv_base" | sed -n 's/^rustim-\(v[0-9][0-9.]*\).*/\1/p')
+  fi
+  case $tv_ver in
+    ''|*[!A-Za-z0-9._+-]*) printf '%s\n' "$1" ;;
+    v*) printf '%s\n' "$tv_ver" ;;
+    *)  printf 'v%s\n' "$tv_ver" ;;
+  esac
+}
+
 # Compare dotted versions: true if $1 >= $2.
 version_ge() {
   # Split both on dots and compare field by field as numbers.
@@ -389,7 +458,19 @@ place_config() {
     return 0
   fi
 
-  if [ -e "$dest" ] || [ -L "$dest" ]; then
+  if is_rustim_config_link "$dest"; then
+    old_dir=$(resolve_link_path "$dest")
+    if [ -e "$old_dir/.git" ] || [ -e "$old_dir/.jj" ]; then
+      die "$dest points at a checkout ($old_dir). Run 'git pull' in $old_dir, or move the link away first."
+    fi
+    old_ver=$(tree_version "$old_dir")
+    new_ver=$(tree_version "$SRC")
+    if ! can_upgrade_versions "$old_ver" "$new_ver"; then
+      die "$dest points at $old_ver (this is $new_ver). Uninstall the newer copy or move the link away first; this installer will not downgrade it."
+    fi
+    run rm -- "$dest"
+    did "upgrading $dest ($old_ver -> $new_ver)" "would upgrade $dest ($old_ver -> $new_ver)"
+  elif [ -e "$dest" ] || [ -L "$dest" ]; then
     if [ "$may_backup" != backup ]; then
       die "$dest already exists and is not ours. Move it away, or uninstall the" \
           "old copy first; this installer will not overwrite it."
@@ -443,6 +524,10 @@ place_config "$DEST" no-backup
 
 if [ -L "$LAUNCHER" ] && [ "$(link_target "$LAUNCHER")" = "$LAUNCHER_TARGET" ]; then
   say "ok: $LAUNCHER already installed"
+elif is_rustim_launcher_link "$LAUNCHER"; then
+  run rm -- "$LAUNCHER"
+  run ln -s -- "$LAUNCHER_TARGET" "$LAUNCHER"
+  did "upgraded $LAUNCHER -> $LAUNCHER_TARGET" "would upgrade $LAUNCHER -> $LAUNCHER_TARGET"
 elif [ -e "$LAUNCHER" ] || [ -L "$LAUNCHER" ]; then
   warn "$LAUNCHER exists and is not ours; skipped. Start rustim with" \
        "NVIM_APPNAME=$APP nvim instead."

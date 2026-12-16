@@ -5,7 +5,7 @@ that have no editor at all.**
 
 rustim began as a personal Neovim config and grew into a project of its own.
 It is built on Neovim the way Neovim is built on Vim, and has its own name:
-`rustim --version` says `rustim v0.2.0, Based on NVIM v0.13.0` (see
+`rustim --version` says `rustim v0.3.0, Based on NVIM v0.13.0` (see
 [USERGUIDE §1](USERGUIDE.md#rustim-and-neovim)). It
 has three goals:
 
@@ -93,6 +93,23 @@ nothing unless you pass `--prebuilt`.
 **Keeping it in a dotfiles repo:** link the checkout instead of copying it, e.g.
 `ln -s ~/myprojects/rustim ~/MyConfigs/nvim`, and let your dotfiles tool link
 `~/.config/nvim` (or `~/.config/rustim`) to that.
+
+### Upgrading
+
+- **From a release archive:** unpack the new archive next to the old one (for
+  example under `~/.local/opt/`) and run its `./install.sh`. When
+  `~/.config/rustim` and `~/.local/bin/rustim` are symlinks to an earlier
+  rustim release tree, `./install.sh` replaces them in place (`upgrading
+  v0.2.0 -> v0.3.0`), updates vendored binaries, and keeps your plugins and
+  state (`~/.local/share/rustim`, `~/.local/state/rustim`). The first start
+  after the upgrade puts every plugin back on the new `lazy-lock.json` pins
+  (installing new ones), without touching the lockfile. Real directories
+  and unrelated symlinks are never overwritten.
+- **From a git checkout:** `git pull` (and re-run `./install.sh --prebuilt` if
+  `deps.lock` changed).
+- **On macOS with `codelldb`:** optional, only if you want to debug over SSH or
+  in headless sessions — enable macOS Developer Mode once (requires admin:
+  `sudo DevToolsSecurity -enable`).
 
 ## Features
 

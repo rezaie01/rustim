@@ -30,13 +30,20 @@ if not vim.uv.fs_stat(lazypath) then
 end
 vim.opt.rtp:prepend(lazypath)
 
+-- After an upgrade, restore plugins to the shipped lazy-lock.json instead of
+-- letting the missing-plugin install rewrite it with old commits (lock_sync.lua).
+local lock_sync = require("config.lock_sync")
+local restore_needed = lock_sync.before_setup(
+  vim.fn.stdpath("config") .. "/lazy-lock.json", vim.fn.stdpath("data") .. "/lazy")
+
 require("lazy").setup({
   spec = { { import = "plugins" } },
   rocks = { enabled = false },          -- no LuaRocks supply-chain surface
   checker = { enabled = false },        -- never auto-check upstream
   change_detection = { notify = false },
-  install = { colorscheme = { "tokyonight", "habamax" } },
+  install = { missing = not restore_needed, colorscheme = { "tokyonight", "habamax" } },
   performance = {
     rtp = { disabled_plugins = { "gzip", "tarPlugin", "tohtml", "tutor", "zipPlugin" } },
   },
 })
+lock_sync.after_setup()

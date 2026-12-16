@@ -31,6 +31,13 @@ return {
           hijack_netrw = false, -- keep remote/virtual buffers untouched
           grouped = true,       -- folders first, then files
           respect_gitignore = false,
+          -- fd lists only real files and folders unless told to follow links,
+          -- so a linked folder (~/code -> /mnt/data/code) was missing. Depth stays 1:
+          -- this lists the links, it does not walk into them.
+          follow_symlinks = true,
+          -- <CR> on a typed name that matches nothing would create a file with
+          -- that name (typing "~" made a file called "~"). Create with <A-c>.
+          create_from_prompt = false,
         },
       },
     })

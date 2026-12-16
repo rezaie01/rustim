@@ -31,7 +31,7 @@ Leader = `Space`. Local leader = `\` (no mappings use it).
 | Telescope | `Space f f` | Find files |
 | | `Space f g` | Live grep |
 | | `Space f b` | Buffers |
-| | `Space f e` / `Space f E` | Popup file browser (current file's dir / cwd; create, rename, move, delete). In it: `Ctrl-t` (normal mode `t`) makes the selected folder, or the folder shown, the cwd; `Alt-p` (normal `p`) opens it as a project; `Ctrl-g` up, `Ctrl-e` home; type `sub/`, `~/code/` or `/etc/` to jump there |
+| | `Space f e` / `Space f E` | Popup file browser (current file's dir / cwd; create, rename, move, delete). In it: `Ctrl-t` (normal mode `t`) makes the selected folder, or the folder shown, the cwd; `Alt-p` (normal `p`) opens it as a project; `Ctrl-g` up, `Ctrl-e` home; type `sub/`, `~/code/` or `/etc/` to jump there. Linked folders are listed too. `Enter` never creates a file; `Alt-c` creates one (end the name with `/` for a folder) |
 | | `Space f p` | Projects popup (`<CR>` open, `<C-o>` open another folder, `<C-f>` files, `<C-g>` grep, `<C-d>` remove; shows trust badge). A typed folder path (`~/code/x`, `/srv/app`) opens that folder as a new project |
 | | `Space f P` | Open any folder as a project (file browser from home; `:ProjectOpen [dir]` does the same) |
 | | `Space f o` | Recent files, local and remote (`[remote]` marks files opened over SSH) |
@@ -117,7 +117,7 @@ Wherever you see the editor itself, it says rustim:
 
 | Where | Shows |
 |-------|-------|
-| `rustim --version` / `-v` | `rustim v0.2.0`, then `Based on NVIM v0.13.0` and Neovim's build info (`-V1 -v` for more) |
+| `rustim --version` / `-v` | `rustim v0.3.0`, then `Based on NVIM v0.13.0` and Neovim's build info (`-V1 -v` for more) |
 | `rustim --help` | rustim usage, `rustim ssh`, `rustim edit`, then Neovim's options (the same set) |
 | Start (no file) | rustim start screen; `:RustimIntro` opens it again |
 | Terminal title | `file [+] — rustim`; remote files as `[remote] name`, never `user@host` |
@@ -396,6 +396,7 @@ tmux: add `set -g set-clipboard on` and `set -as terminal-features ',*:RGB'` to 
     │   ├── autocmds.lua   yank highlight, LSP keys
     │   ├── trust.lua      trust logic + :Trust commands
     │   ├── rust_library.lua  rust-analyzer in dependency / std sources
+    │   ├── lock_sync.lua  after an upgrade: plugins back to the shipped lazy-lock.json
     │   └── ui_select.lua  vim.ui.select via Telescope
     ├── rustim/health.lua  :checkhealth rustim
     └── plugins/           one file per area (ui, treesitter, telescope,

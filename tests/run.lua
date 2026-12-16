@@ -297,6 +297,26 @@ test("is_library matches registry, git and std sources only", function()
   eq(got, { true, true, true, false, false, false, false, false })
 end)
 
+test("is_library resolves a symlinked parent (macOS /var -> /private/var) and refuses dangling links", function()
+  local lib = require("config.rust_library")
+  local old_cargo, old_rustup = vim.env.CARGO_HOME, vim.env.RUSTUP_HOME
+  vim.fn.mkdir(tmp .. "/private-var", "p")
+  vim.uv.fs_symlink(tmp .. "/private-var", tmp .. "/var-link")
+  local base = tmp .. "/var-link"
+  vim.env.CARGO_HOME, vim.env.RUSTUP_HOME = base .. "/cargo", base .. "/rustup"
+  vim.fn.mkdir(base .. "/cargo/registry/src/index", "p")
+  vim.fn.mkdir(base .. "/rustup/toolchains", "p")
+  vim.uv.fs_symlink(base .. "/nowhere.rs", base .. "/cargo/registry/src/index/dangling.rs")
+  local got = vim.tbl_map(lib.is_library, {
+    base .. "/cargo/registry/src/index/serde-1.0.0/src/lib.rs", -- not unpacked yet
+    base .. "/rustup/toolchains/stable/lib/rustlib/src/rust/library/std/src/lib.rs",
+    base .. "/cargo/registry/src/index/dangling.rs",
+    base .. "/cargo/registry/src/index/new/../../../../elsewhere.rs",
+  })
+  vim.env.CARGO_HOME, vim.env.RUSTUP_HOME = old_cargo, old_rustup
+  eq(got, { true, true, false, false })
+end)
+
 test("rustfmt on save is refused outside trusted roots and never runs from Neovim's cwd", function()
   local opts = dofile(root .. "/lua/plugins/format.lua").opts
   local roots = require("config.trust").roots
@@ -841,6 +861,39 @@ test("telescope.lua includes telescope-file-browser and popup file/project keyma
   truthy(keys["<leader>fp"], "<leader>fp projects")
   truthy(keys["<leader>fo"], "<leader>fo recent files")
   truthy(keys["<leader>fP"], "<leader>fP open folder as project")
+end)
+
+test("lock_sync restores after an upgrade only (plugins present + lockfile changed)", function()
+  local ls = require("config.lock_sync")
+  local lock, root = tmp .. "/ls/lazy-lock.json", tmp .. "/ls/lazy"
+  vim.fn.mkdir(root .. "/lazy.nvim", "p")
+  local function write(s) local f = assert(io.open(lock, "wb")); f:write(s); f:close() end
+  write('{ "a": { "branch": "main", "commit": "1" } }\n')
+  vim.fn.delete(vim.fn.stdpath("state") .. "/lazy-lock.applied")
+  eq(ls.needs_restore(lock, root), false, "first install (only lazy.nvim): lazy follows the lock itself")
+  vim.fn.mkdir(root .. "/a", "p")
+  eq(ls.needs_restore(lock, root), true, "plugins from an older release, never synced")
+  ls.mark(ls.lock_hash(lock))
+  eq(ls.needs_restore(lock, root), false, "synced to this lockfile")
+  eq(vim.uv.fs_stat(vim.fn.stdpath("state") .. "/lazy-lock.applied").mode % 512, 384, "stamp is 0600")
+  write('{ "a": { "branch": "main", "commit": "2" } }\n')
+  eq(ls.needs_restore(lock, root), true, "new release changed the pins")
+  eq(ls.needs_restore(tmp .. "/ls/none.json", root), false, "no lockfile: nothing to restore")
+end)
+
+test("file browser lists symlinked folders and <CR> never creates a file", function()
+  local telescope = package.loaded.telescope
+  local captured, ext
+  package.loaded.telescope = {
+    setup = function(c) ext = c.extensions.file_browser end,
+    load_extension = function() end,
+    extensions = { file_browser = { file_browser = function(o) captured = o end } },
+  }
+  pcall(dofile(root .. "/lua/plugins/telescope.lua").config)
+  require("config.projects").browse(tmp)
+  package.loaded.telescope = telescope
+  truthy(ext and ext.follow_symlinks == true and ext.create_from_prompt == false, vim.inspect(ext))
+  truthy(captured and captured.follow_symlinks == true and captured.create_from_prompt == false, vim.inspect(captured))
 end)
 
 test("projects: open folder as project (typed paths, no glob, refuses /, never trusts)", function()
