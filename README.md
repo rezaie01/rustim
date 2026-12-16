@@ -51,6 +51,7 @@ It links the checkout to `~/.config/rustim` and puts a `rustim` command into
   to `~/.local/share/rustim-deps`. A Neovim you already have is never replaced:
   the `rustim` command uses the new one, plain `nvim` stays yours.
 - rustup with rust-analyzer, rustfmt and clippy from https://sh.rustup.rs.
+  rustup adds `~/.cargo/bin` to your shell profile, as it always does.
 
 Use `--no-deps` to install nothing and only get a list of what is missing.
 
@@ -132,6 +133,12 @@ comes next is in **[docs/ROADMAP.md](docs/ROADMAP.md)**.
 - For untrusted repos, prefer `nvim --clean` or a container/VM.
 - lazy.nvim: LuaRocks disabled, no update checker. `lazy-lock.json` is committed.
 - blink.cmp is built with `cargo build --release`. No prebuilt binaries.
+- `install.sh` downloads Neovim and the tree-sitter CLI only at a pinned
+  version, and refuses a file whose SHA-256 differs from the hash in the
+  script. The rustup installer script is fetched over HTTPS (TLS 1.2+) but
+  has no pinned hash, like every rustup install. `--no-deps` downloads nothing.
+- Trusted roots never include your home folder or `/`, whether they come from
+  `vim.g.rustim_trusted_roots` or `NVIM_TRUSTED_ROOTS`.
 - rust-analyzer comes from rustup, not Mason. Mason only installs codelldb,
   taplo, stylua and lua-language-server.
 - `crates.nvim` is trust-gated (`autoload = false`, `autoupdate = false`) and

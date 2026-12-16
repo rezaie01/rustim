@@ -33,13 +33,28 @@ local function configured_roots()
   return list
 end
 
+-- Same rule as :Trust: never your whole home folder or a filesystem root,
+-- because that would trust every repository you ever clone.
+local function add_root(root)
+  local p = vim.fn.expand(root)
+  local canon = platform.canon(vim.uv.fs_realpath(p) or p)
+  local home = platform.canon(vim.uv.fs_realpath(vim.fn.expand("~")) or vim.fn.expand("~"))
+  if canon == nil or canon == home or platform.is_fs_root(canon) then
+    vim.schedule(function()
+      vim.notify("rustim: refusing trusted root " .. p .. " (home folder or filesystem root)", vim.log.levels.WARN)
+    end)
+    return
+  end
+  table.insert(M.roots, p)
+end
+
 M.roots = {}
 for _, root in ipairs(configured_roots()) do
-  table.insert(M.roots, vim.fn.expand(root))
+  add_root(root)
 end
 -- ":"-separated on Linux/macOS, ";"-separated on Windows (drive letters contain ":").
 for _, root in ipairs(platform.split_path_list(vim.env.NVIM_TRUSTED_ROOTS)) do
-  table.insert(M.roots, vim.fn.expand(root))
+  add_root(root)
 end
 
 local function db_path()

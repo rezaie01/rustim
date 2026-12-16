@@ -800,6 +800,7 @@ test("trust: vim.g.rustim_trusted_roots replaces the default roots; bad values k
     eq(roots_with({}), {}, "empty list -> no static roots")
     eq(roots_with("~/code"), defaults, "a string, not a list -> defaults")
     eq(roots_with({ "~/code", 42 }), defaults, "non-string entry -> defaults")
+    eq(roots_with({ "~", "~/", "/", "~/code" }), { vim.fn.expand("~/code") }, "home and / are refused")
     vim.g.rustim_trusted_roots = { "~/code" }
     vim.env.NVIM_TRUSTED_ROOTS = tmp .. "/extra"
     package.loaded["config.trust"] = nil

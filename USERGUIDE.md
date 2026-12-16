@@ -95,7 +95,7 @@ If you installed with `--as-default`, plain `nvim` starts rustim too.
   `~/.local/state/rustim`, apart from any other Neovim setup you have.
 - Editing files on another machine over SSH: `rustim ssh <host>`, then `redit <file>`
   on the remote shell. See [docs/REMOTE.md](docs/REMOTE.md).
-- Plugins are already installed and pinned by `lazy-lock.json`.
+- The first start installs the plugins at the commits pinned in `lazy-lock.json`.
 - On first interactive start, Mason installs `codelldb`, `taplo`, `stylua` and `lua-language-server` in the background. Check progress with `:Mason`.
 - Health check: `:checkhealth` (or `:checkhealth lazy`, `:checkhealth rustaceanvim`).
 
@@ -265,13 +265,20 @@ Never update blindly. Use this procedure:
 ```vim
 :Lazy update
 ```
+In your rustim checkout:
+
 ```sh
-cd ~/MyConfigs
-git diff nvim/lazy-lock.json          # which plugins moved?
-# for each one, skim the upstream commits (`:Lazy log` shows them)
-git commit -am "nvim: update plugins"  # accept
+git diff lazy-lock.json
 ```
-Rejecting an update: `git checkout nvim/lazy-lock.json`, then `:Lazy restore`.
+
+That shows which plugins moved. For each one, skim the upstream commits
+(`:Lazy log` shows them). Then accept the update with
+`git commit -am "update plugins"`, or reject it with
+`git checkout lazy-lock.json` followed by `:Lazy restore`.
+
+With your own plugins in `lua/user/plugins/`, `:Lazy update` writes
+`lua/user/lazy-lock.json` instead, and rustim's own pins come back from the
+repo file on the next start (see §13).
 
 - blink.cmp is rebuilt from source (`cargo build --release`) on update. No prebuilt binaries are downloaded.
 - LuaRocks is disabled and there is no automatic update checker.
@@ -323,6 +330,8 @@ tmux: add `set -g set-clipboard on` and `set -as terminal-features ',*:RGB'` to 
 | jj | trusted repos only | Repo config can name programs (signing, diff tools) |
 | LuaRocks | disabled | Smaller supply-chain surface |
 | blink.cmp | built locally | No downloaded binaries |
+| install.sh | Neovim and tree-sitter pinned and SHA-256-checked; `--no-deps` downloads nothing | A changed download is refused |
+| Trusted roots | `~` and `/` refused, also in `vim.g.rustim_trusted_roots` and `NVIM_TRUSTED_ROOTS` | One setting must not trust every repo you clone |
 
 ---
 
@@ -377,7 +386,10 @@ rustim still starts.
 
 - `vim.g.rustim_trusted_roots = { "~/code", "~/work" }` **replaces** the default
   trusted folders `~/dev`, `~/projects`, `~/work`. `NVIM_TRUSTED_ROOTS` still adds
-  to whatever list is in use.
+  to whatever list is in use. Your home folder and `/` are refused, as with
+  `:Trust`.
+- `settings.lua` runs before rustim's own options, so set options in
+  `init.lua`: in `settings.lua` rustim would overwrite them.
 - Once `lua/user/plugins/` exists, lazy.nvim records commits in
   `lua/user/lazy-lock.json` (ignored by git), not in the repo's `lazy-lock.json`.
   On every start rustim copies its own pins from the repo file into it, so

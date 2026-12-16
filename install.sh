@@ -303,6 +303,14 @@ deps_system() {
   for c in git curl tar gunzip unzip cc make rg; do
     have "$c" || missing="$missing $c"
   done
+  # On macOS /usr/bin/git, cc and make always exist, even without the Command
+  # Line Tools: they are stubs that only open the install dialog. So ask
+  # xcode-select whether the real tools are there.
+  if [ "$OS" = Darwin ] && ! xcode-select -p >/dev/null 2>&1; then
+    for c in git cc make; do
+      case " $missing " in *" $c "*) ;; *) missing="$missing $c" ;; esac
+    done
+  fi
   [ -n "$missing" ] || { say "ok: system tools present"; return 0; }
 
   if [ "$OS" = Darwin ]; then
@@ -318,6 +326,8 @@ deps_system() {
   pkgs=
   for c in $missing; do
     [ "$OS" = Darwin ] && { [ "$c" = cc ] || [ "$c" = make ]; } && continue
+    # git comes with the Command Line Tools too, unless brew can add it.
+    [ "$OS" = Darwin ] && [ "$c" = git ] && [ -z "$pm" ] && continue
     p=$(pkg_for "$pm" "$c")
     case " $pkgs " in *" $p "*) ;; *) pkgs="$pkgs $p" ;; esac
   done
@@ -420,6 +430,13 @@ deps_rust() {
     warn "rustup could not add rust-analyzer, rustfmt, clippy; try it by hand"
   say "ok: rustup with rust-analyzer, rustfmt, clippy"
 }
+
+# Stop before installing anything if the install would fail later anyway:
+# a config folder of the same name that is not ours.
+if ! is_our_link "$DEST" && { [ -e "$DEST" ] || [ -L "$DEST" ]; }; then
+  die "$DEST already exists and is not ours. Move it away, or uninstall the" \
+      "old copy first; this installer will not overwrite it."
+fi
 
 if [ "$DEPS" = 1 ]; then
   deps_system

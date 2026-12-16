@@ -114,9 +114,24 @@ if inst --uninstall && [ ! -L "$H/.local/bin/nvim" ] && [ -L "$H/.local/bin/tree
   ok "uninstall removes only dependency links that point into rustim-deps"
 else fail "uninstall dependency links" "$(cat "$T/out")"; fi
 
+# 8. A foreign config folder stops the install before any dependency is installed.
+fresh conflict; stub apt-get 'echo CALLED >> "$HOME/apt.log"'
+mkdir -p "$H/.config/rustim"
+if ! inst && has "already exists and is not ours" && [ ! -e "$H/apt.log" ] && [ ! -e "$H/.local" ]; then
+  ok "a foreign ~/.config/rustim stops the install before dependencies"
+else fail "conflict before deps" "$(cat "$T/out")"; fi
+
+# 9. macOS without Command Line Tools: /usr/bin stubs do not count as present.
+fresh mac; all_tools; stub brew 'exit 0'
+stub uname 'case $1 in -s) echo Darwin ;; -m) echo arm64 ;; esac'
+stub xcode-select 'exit 2'
+if inst --dry-run && has "would run: xcode-select --install" && has "brew install git"; then
+  ok "macOS: missing Command Line Tools detected despite the /usr/bin stubs"
+else fail "macOS CLT detection" "$(cat "$T/out")"; fi
+
 echo "== bin/rustim =="
 
-# 8. The launcher prefers the downloaded Neovim and can find tree-sitter.
+# 10. The launcher prefers the downloaded Neovim and can find tree-sitter.
 fresh launcher
 deps=$H/.local/share/rustim-deps
 mkdir -p "$deps/nvim/bin" "$deps/bin"

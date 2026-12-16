@@ -11,6 +11,8 @@
 # makes Neovim read ~/.config/rustim and keep its plugins and state in
 # ~/.local/share/rustim and ~/.local/state/rustim, apart from a plain `nvim`.
 # If you installed with --as-default, `nvim` and `rustim` are the same thing.
+# Neovim is the one install.sh downloaded to ~/.local/share/rustim-deps if
+# there is one, else `nvim` from PATH; RUSTIM_NVIM overrides both.
 
 set -eu
 
