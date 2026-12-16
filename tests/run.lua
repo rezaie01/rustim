@@ -585,7 +585,7 @@ end
 test("Windows: path list uses ';' and drive letters survive", function()
   local P = platform_as("win")
   eq(P.split_path_list([[C:\dev;D:\work]]), { [[C:\dev]], [[D:\work]] }, "split")
-  eq(P.canon([[C:\Users\Habi\Dev\]]), "c:/users/habi/dev", "canon lower/slashes")
+  eq(P.canon([[C:\Users\Name\Dev\]]), "c:/users/name/dev", "canon lower/slashes")
   eq(P.canon("C:/"), "c:/", "drive root keeps slash")
   truthy(P.is_fs_root("c:/") and P.is_fs_root("c:") and P.is_fs_root("//srv/share"), "roots refused")
   truthy(not P.is_fs_root("c:/dev"), "normal dir is not root")
@@ -642,7 +642,7 @@ test("nerd font: detected from installed fonts, not assumed", function()
   end
   local function restore_io() vim.system, vim.fn.executable = real_system, real_exec end
   local cases = {
-    { "DejaVu Sans Mono\nNoto Sans\n", nil, false, false, "no Nerd Font installed -> off (habi's tmux bug)" },
+    { "DejaVu Sans Mono\nNoto Sans\n", nil, false, false, "no Nerd Font installed -> off (no tofu boxes in a plain terminal)" },
     { "Noto Sans\nJetBrainsMono Nerd Font,JetBrainsMono NF\n", nil, false, true, "full Nerd Font -> on" },
     { "Symbols Nerd Font Mono\n", nil, false, true, "symbols-only fallback -> on" },
     { "", 1, false, true, "fc-list error -> unknown -> keep on" },

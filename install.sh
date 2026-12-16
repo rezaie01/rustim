@@ -474,7 +474,7 @@ place_config() {
     for entry in "$SRC"/* "$SRC"/.[!.]* "$SRC"/..?*; do
       [ -e "$entry" ] || [ -L "$entry" ] || continue   # unmatched glob
       case ${entry##*/} in
-        .git|.jj|.xc|nvim.log) continue ;;
+        .git|.jj|nvim.log) continue ;;
       esac
       run cp -R -- "$entry" "$dest/"
     done
