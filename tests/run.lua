@@ -939,6 +939,116 @@ test("completion keys: Tab accepts in insert, cmdline Up/Down/Tab/Right/Left, pa
   truthy(vim.tbl_contains(spec.event, "CmdlineEnter"), "blink loads on CmdlineEnter")
 end)
 
+test("fsops: names stay inside the folder; delete refuses root, home and its parents, keeps link targets", function()
+  local f = require("config.fsops")
+  eq(f.validate_name(" src//bin/ "), "src/bin", "nested name cleaned")
+  for _, bad in ipairs({ "", "/etc", "~/x", "a/../b", ".", "a\nb" }) do
+    eq(f.validate_name(bad) == nil, true, "refuses " .. vim.inspect(bad))
+  end
+  local home = vim.uv.os_homedir()
+  truthy(f.protected_reason("/", {}), "root refused")
+  truthy(f.protected_reason(home, {}), "home refused")
+  truthy(f.protected_reason(vim.fs.dirname(home), {}), "folder containing home refused")
+  local d = tmp .. "/fsops"
+  vim.fn.mkdir(d .. "/shown/sub", "p")
+  truthy(f.protected_reason(d, { d .. "/shown" }), "folder containing the shown folder refused")
+  eq(f.protected_reason(d .. "/shown/sub", { d .. "/shown" }), nil, "a folder inside the shown one may go")
+  -- A link to a folder is deleted as a link; its target and contents stay.
+  vim.fn.mkdir(d .. "/target", "p")
+  vim.fn.writefile({ "x" }, d .. "/target/keep.txt")
+  vim.uv.fs_symlink(d .. "/target", d .. "/shown/link")
+  eq(f.describe(d .. "/shown/link").kind, "link", "link described as link")
+  local orig = vim.ui.input
+  vim.ui.input = function(_, cb) cb("y") end
+  f.delete_local({ d .. "/shown/link/" }, { d .. "/shown" })
+  vim.ui.input = orig
+  eq(vim.uv.fs_lstat(d .. "/shown/link"), nil, "link removed")
+  eq(vim.fn.filereadable(d .. "/target/keep.txt"), 1, "link target kept")
+end)
+
+test("popup_help: menu stays registered after leaving the prompt, freed when it goes", function()
+  local ph = require("config.popup_help")
+  local prompt = vim.api.nvim_create_buf(false, true)
+  local prev = vim.api.nvim_get_current_buf()
+  vim.api.nvim_set_current_buf(prompt)
+  ph.attach(prompt, function(mode, lhs, rhs) vim.keymap.set(mode, lhs, rhs, { buffer = prompt }) end,
+    { title = "T", entries = {} })
+  vim.api.nvim_set_current_buf(prev)
+  vim.api.nvim_set_current_buf(prompt)
+  truthy(ph._state(prompt), "still registered after BufLeave")
+  vim.api.nvim_set_current_buf(prev)
+  vim.api.nvim_buf_delete(prompt, { force = true })
+  eq(ph._state(prompt), nil, "freed with the buffer")
+end)
+
+io.write("\n=== 9. Commit-based versioning ===\n")
+
+test("version.sh: v<series>.<commits since v<series>.0 or last VERSION change>", function()
+  if vim.fn.executable("git") == 0 then return end
+  local repo = tmp .. "/verrepo"
+  vim.fn.mkdir(repo .. "/scripts", "p")
+  vim.fn.writefile(vim.fn.readfile(root .. "/scripts/version.sh"), repo .. "/scripts/version.sh")
+  vim.fn.setfperm(repo .. "/scripts/version.sh", "rwxr-xr-x")
+  -- A private git environment: no user or system config can change the result.
+  local env = {
+    GIT_CONFIG_NOSYSTEM = "1", GIT_CONFIG_GLOBAL = "/dev/null", HOME = tmp,
+    GIT_AUTHOR_NAME = "t", GIT_AUTHOR_EMAIL = "t@t", GIT_COMMITTER_NAME = "t", GIT_COMMITTER_EMAIL = "t@t",
+  }
+  local function run(cmd)
+    local r = vim.system(cmd, { cwd = repo, env = env, text = true }):wait()
+    return r.code, vim.trim(r.stdout or ""), r.stderr or ""
+  end
+  local function git(...) local c = run({ "git", ... }); eq(c, 0, "git " .. table.concat({ ... }, " ")) end
+  local function commit(msg) git("commit", "-q", "--allow-empty", "-m", msg) end
+  local function version() local c, out, err = run({ "sh", "scripts/version.sh" }); return c, out, err end
+
+  git("init", "-q")
+  vim.fn.writefile({ "0.3" }, repo .. "/VERSION")
+  git("add", "VERSION", "scripts/version.sh")
+  commit("start 0.3")
+  local c, out = version()
+  eq({ c, out }, { 0, "v0.3.0" }, "the commit that sets VERSION is .0")
+  commit("a"); commit("b")
+  eq(select(2, version()), "v0.3.2", "counts commits after the VERSION change")
+  git("tag", "v0.3.0", "HEAD~1")
+  eq(select(2, version()), "v0.3.1", "tag v0.3.0 is the series base when it exists")
+  -- Merge commits count like any other commit.
+  git("checkout", "-q", "-b", "dev"); commit("d1")
+  git("checkout", "-q", "-"); git("merge", "-q", "--no-ff", "-m", "merge dev", "dev")
+  eq(select(2, version()), "v0.3.3", "merge counts too")
+  eq(select(2, run({ "sh", "scripts/version.sh", "--series" })), "0.3", "--series")
+  -- New series: the commit that bumps VERSION is v0.4.0.
+  vim.fn.writefile({ "0.4" }, repo .. "/VERSION")
+  git("commit", "-q", "-am", "0.4")
+  eq(select(2, version()), "v0.4.0", "bumping VERSION starts the series at 0")
+  -- An uncommitted series bump would count the old series' commits: refused.
+  vim.fn.writefile({ "0.5" }, repo .. "/VERSION")
+  eq(version() ~= 0, true, "refuses an uncommitted VERSION bump")
+  -- A full version or garbage in VERSION is refused.
+  for _, bad in ipairs({ "0.4.1", "v0.4.1", "x", "", "0..4" }) do
+    vim.fn.writefile({ bad }, repo .. "/VERSION")
+    eq(version() ~= 0, true, "refuses VERSION " .. vim.inspect(bad))
+  end
+  vim.fn.writefile({ "v0.4\r" }, repo .. "/VERSION")
+  eq(select(2, version()), "v0.4.0", "accepts v prefix and CRLF")
+  git("checkout", "-q", "--", "VERSION")
+  -- A shallow clone would give a wrong count: refused.
+  local shallow = tmp .. "/vershallow"
+  eq(run({ "git", "clone", "-q", "--depth", "1", "file://" .. repo, shallow }), 0, "shallow clone")
+  local r = vim.system({ "sh", shallow .. "/scripts/version.sh" }, { env = env, text = true }):wait()
+  eq(r.code ~= 0 and r.stderr:find("shallow") ~= nil, true, "shallow clone refused")
+  -- The runtime reads only the VERSION file, never git: a checkout shows the series.
+  eq(require("config.identity").version(repo), "v0.4", "identity shows the series in a checkout")
+end)
+
+test("identity and launcher never run git for the version", function()
+  local src = table.concat(vim.fn.readfile(root .. "/lua/config/identity.lua"), "\n")
+  eq(src:find("vim%.system") == nil and src:find("io%.popen") == nil and src:find("systemlist") == nil, true,
+    "identity.lua starts no programs")
+  local tracked = vim.fn.readfile(root .. "/VERSION")[1]
+  truthy(tracked:match("^v?%d+%.%d+$"), "tracked VERSION holds MAJOR.MINOR only, got " .. tostring(tracked))
+end)
+
 -- Cleanup temp directory
 vim.fn.delete(tmp, "rf")
 

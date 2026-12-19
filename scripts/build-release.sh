@@ -58,8 +58,11 @@ done
   die "$REPO does not look like a rustim checkout"
 
 if [ -z "$VERSION" ]; then
+  # Commit-based version (v<MAJOR>.<MINOR>.<commits>), see scripts/version.sh.
+  # Outside a git checkout there is nothing to count: 0.0.0-dev. Inside one, a
+  # failure (shallow clone, uncommitted VERSION) stops the build.
   if command -v git >/dev/null 2>&1 && git -C "$REPO" rev-parse --git-dir >/dev/null 2>&1; then
-    VERSION=$(git -C "$REPO" describe --tags --always 2>/dev/null || printf '0.0.0-dev')
+    VERSION=$("$REPO/scripts/version.sh") || die "cannot work out the version (see above); pass --version"
   else
     VERSION="0.0.0-dev"
   fi
@@ -71,13 +74,16 @@ case $VERSION in
   *[!A-Za-z0-9._+-]*) die "invalid --version: $VERSION" ;;
 esac
 
-# The bundle's VERSION file (written below) is what `rustim --version` shows.
-# A git checkout shows the tracked VERSION file instead, so the two should
-# match: bump VERSION in the same commit you tag.
+# The bundle's VERSION file (written below) holds the full version and is what
+# `rustim --version` shows. The tracked VERSION file holds only the series
+# (MAJOR.MINOR); the patch number comes from commits (scripts/version.sh).
 if [ -r "$REPO/VERSION" ]; then
   IFS= read -r tracked < "$REPO/VERSION" || :
-  [ "${tracked#v}" = "${VERSION#v}" ] ||
-    printf 'build-release: warning: VERSION file says %s, building %s\n' "$tracked" "$VERSION" >&2
+  tracked=${tracked%"$(printf '\r')"}
+  case ${VERSION#v} in
+    "${tracked#v}".*) ;;
+    *) printf 'build-release: warning: VERSION file says series %s, building %s\n' "$tracked" "$VERSION" >&2 ;;
+  esac
 fi
 
 # Portable SHA-256 helper: prints lowercase 64-hex digest.

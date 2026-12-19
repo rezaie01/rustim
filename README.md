@@ -5,7 +5,7 @@ that have no editor at all.**
 
 rustim began as a personal Neovim config and grew into a project of its own.
 It is built on Neovim the way Neovim is built on Vim, and has its own name:
-`rustim --version` says `rustim v0.3.0, Based on NVIM v0.13.0` (see
+`rustim --version` says `rustim v0.3.12, Based on NVIM v0.13.0` (see
 [USERGUIDE §1](USERGUIDE.md#rustim-and-neovim)). It
 has three goals:
 

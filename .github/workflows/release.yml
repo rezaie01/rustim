@@ -7,7 +7,7 @@ on:
   workflow_dispatch:
     inputs:
       version:
-        description: "Release version label (e.g. v0.2.0)"
+        description: "Release version label for a test build (e.g. v0.3.12)"
         required: true
         type: string
 
@@ -23,6 +23,9 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          # Full history and tags: the version is counted from commits.
+          fetch-depth: 0
 
       - name: Resolve version
         id: ver
@@ -44,6 +47,15 @@ jobs:
               exit 1
               ;;
           esac
+          # A release tag must be the commit-based version of the commit it
+          # points at (v<MAJOR>.<MINOR>.<commits>, see scripts/version.sh).
+          if [ "$EVENT_NAME" != "workflow_dispatch" ]; then
+            expected=$(./scripts/version.sh)
+            if [ "$ver" != "$expected" ]; then
+              echo "tag $ver does not match the commit-based version $expected" >&2
+              exit 1
+            fi
+          fi
           printf 'version=%s\n' "$ver" >> "$GITHUB_OUTPUT"
 
       - name: Build all 4 architecture tarballs + SHA256SUMS
@@ -130,7 +142,12 @@ jobs:
           ./install.sh --bin-dir "$work/bin"
 
           # Verify bundled nvim and tree-sitter work through the installed launcher.
-          "$work/bin/rustim" --version
+          shown=$("$work/bin/rustim" --version | head -n 1)
+          echo "$shown"
+          case $shown in
+            "rustim $VERSION"|"rustim $VERSION,"*|"rustim $VERSION "*) ;;
+            *) echo "rustim --version says '$shown', expected rustim $VERSION" >&2; exit 1 ;;
+          esac
           "$work/bin/rustim" --headless -c 'lua assert(vim.fn.executable("tree-sitter") == 1, "tree-sitter missing")' -c 'qa!'
 
   publish:
