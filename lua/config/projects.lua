@@ -311,7 +311,7 @@ function M.open_project(dir, mode)
 end
 local open_project = M.open_project
 
-M.BROWSER_TITLE = "Files  <C-t> cd here | <A-p> open as project | <C-g> up | <C-e> home | type ~/ or /path/"
+M.BROWSER_TITLE = "Files  (<C-/> keys)"
 
 --- The folder the browser acts on: selected folder, else the folder shown.
 local function target_dir(prompt_bufnr)
@@ -372,11 +372,54 @@ local function browser_mappings(prompt_bufnr, map)
     end
   end
 
+  -- New folder: its own key, so nobody has to know that a trailing "/" in
+  -- "New file" makes a folder.
+  local function new_folder()
+    local picker = action_state.get_current_picker(prompt_bufnr)
+    local base = picker.finder.path
+    require("config.fsops").new_local_folder(base, function(path)
+      if not vim.api.nvim_buf_is_valid(prompt_bufnr) then return end
+      refresh_browser(prompt_bufnr, base)
+      local top = vim.fs.joinpath(base, (path:sub(#base + 2):match("^[^/]+")) or "")
+      pcall(function()
+        require("telescope._extensions.file_browser.utils").selection_callback(picker, top)
+      end)
+    end)
+  end
+
+  -- Delete replaces telescope-file-browser's remove: that one follows symlinked
+  -- folders and empties the link target. This one deletes a link as a link,
+  -- never walks into links, refuses the shown folder / cwd / home / root and
+  -- always asks, saying how many items a folder holds.
+  local function delete()
+    local picker = action_state.get_current_picker(prompt_bufnr)
+    local fb_utils = require("telescope._extensions.file_browser.utils")
+    local paths = {}
+    for _, p in ipairs(fb_utils.get_selected_files(prompt_bufnr, true) or {}) do
+      -- Path:absolute() of a link keeps the link path (no realpath)
+      paths[#paths + 1] = p:absolute()
+    end
+    if #paths == 0 then
+      vim.notify("Delete: nothing selected", vim.log.levels.WARN)
+      return
+    end
+    local base = picker.finder.path
+    require("config.fsops").delete_local(paths, { base, vim.fn.getcwd() }, function()
+      if not vim.api.nvim_buf_is_valid(prompt_bufnr) then return end
+      refresh_browser(prompt_bufnr, base)
+    end)
+  end
+
+  map("i", "<A-n>", new_folder)
+  map("n", "n", new_folder)
+  map("i", "<A-d>", delete)
+  map("n", "d", delete)
   map("i", "<C-t>", cd_here)
   map("n", "t", cd_here)
   map("i", "<A-p>", as_project)
   map("n", "p", as_project)
   map("i", "/", path_sep)
+  require("config.popup_help").attach(prompt_bufnr, map, "file_browser")
   return true
 end
 
@@ -478,7 +521,7 @@ function M.pick()
   end
 
   pickers.new({}, {
-    prompt_title = "Projects  <CR> open | <C-o> open other folder | <C-f> files | <C-g> grep | <C-d> remove",
+    prompt_title = "Projects  (<C-/> keys)",
     finder = make_finder(),
     sorter = conf.generic_sorter({}),
     attach_mappings = function(prompt_bufnr, map)
@@ -524,6 +567,7 @@ function M.pick()
         local picker = action_state.get_current_picker(prompt_bufnr)
         picker:refresh(make_finder(), { reset_prompt = false })
       end)
+      require("config.popup_help").attach(prompt_bufnr, map, "projects")
       return true
     end,
   }):find()

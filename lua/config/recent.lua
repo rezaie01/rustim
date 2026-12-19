@@ -412,7 +412,7 @@ function M.pick(opts)
   end
 
   pickers.new({}, {
-    prompt_title = "Recent Files  (<CR> open | <C-d> forget remote)",
+    prompt_title = "Recent Files  (<C-/> keys)",
     finder = make_finder(),
     sorter = conf.generic_sorter({}),
     previewer = false,
@@ -431,6 +431,7 @@ function M.pick(opts)
         local picker = action_state.get_current_picker(prompt_bufnr)
         picker:refresh(make_finder(), { reset_prompt = false })
       end)
+      require("config.popup_help").attach(prompt_bufnr, map, "recent")
       return true
     end,
   }):find()

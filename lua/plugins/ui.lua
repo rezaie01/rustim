@@ -48,6 +48,12 @@ return {
         return ok and jj.statusline() or ""
       end
 
+      local function remote_changed_badge()
+        local st = vim.b.rustim_remote_changed
+        if type(st) ~= "string" or st == "" then return "" end
+        return "REMOTE:" .. st:upper()
+      end
+
       return {
         options = {
           globalstatus = true,
@@ -65,6 +71,7 @@ return {
             "diagnostics",
           },
           lualine_x = {
+            { remote_changed_badge, color = { fg = "#e0af68", gui = "bold" } },
             lsp_status,
             { trust_badge, color = trust_color },
             "encoding",
@@ -91,7 +98,23 @@ return {
     "folke/which-key.nvim",
     event = "VeryLazy",
     opts = function()
-      if vim.g.have_nerd_font ~= false then return {} end
+      local spec = {
+        { "<leader>c", group = "Code / LSP" },
+        { "<leader>d", group = "Debug" },
+        { "<leader>f", group = "Find" },
+        { "<leader>g", group = "Git" },
+        { "<leader>j", group = "Jujutsu" },
+        { "<leader>r", group = "Rust" },
+        { "<leader>R", group = "Remote SSH" },
+        { "<leader>s", group = "Search & replace" },
+        { "<leader>t", group = "Test" },
+        { "<leader>T", group = "Trust" },
+        { "<leader>u", group = "UI" },
+        { "<leader>x", group = "Quickfix / Loclist" },
+      }
+      if vim.g.have_nerd_font ~= false then
+        return { spec = spec }
+      end
       -- No Nerd Font: no mapping icons, and key names as text instead of PUA glyphs
       -- (the defaults drew the "close" / "back" hints and <C-…> keys as tofu boxes).
       local keys = {}
@@ -100,7 +123,7 @@ return {
       end
       keys.ScrollWheelDown, keys.ScrollWheelUp = "<ScrollWheelDown> ", "<ScrollWheelUp> "
       for i = 1, 12 do keys["F" .. i] = "<F" .. i .. ">" end
-      return { icons = { mappings = false, keys = keys } }
+      return { spec = spec, icons = { mappings = false, keys = keys } }
     end,
   },
   {

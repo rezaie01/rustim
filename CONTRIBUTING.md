@@ -26,6 +26,24 @@ The *Tests* section in the [README](README.md) lists the suites. Always point
 `XDG_STATE_HOME` at a throwaway folder, so a test can never change your real trust
 list. Tests for remote editing use a mock `ssh`. They never contact a real host.
 
+## Releases
+
+Versions are `v<MAJOR>.<MINOR>.<N>`, where N counts commits. The `VERSION` file
+holds only the series (`0.3`); `scripts/version.sh` adds N, the number of
+commits since the tag `v<series>.0` (or, before that tag exists, since the
+commit that last changed `VERSION`). Merge commits count too.
+
+1. Work on the `dev` branch and open a pull request to `main`.
+2. After it is merged, on an up-to-date `main`: `./scripts/version.sh` prints the
+   version, for example `v0.3.12`.
+3. Tag that commit with exactly that version and push the tag:
+   `git tag -a v0.3.12 -m "rustim v0.3.12" && git push origin v0.3.12`.
+4. The release workflow checks that the tag matches `scripts/version.sh`,
+   builds and smoke-tests the archives, and publishes the GitHub Release.
+
+A new series starts by changing `VERSION` (for example to `0.4`); that commit is
+`v0.4.0`.
+
 ## License
 
 By contributing you agree that your work is licensed under Apache-2.0, like the

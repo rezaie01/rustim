@@ -79,10 +79,18 @@ Leader = `Space`. Local leader = `\` (no mappings use it).
 | | `Space x q` / `Space x l` | Toggle quickfix / location list (quicker.nvim, editable) |
 | jj (trusted repos) | `Space j s` / `Space j l` / `Space j d` | `jj status` / `jj log` / `jj diff` |
 | | `Space j j` | lazyjj or jjui in a float (if installed) |
-| Remote SSH | `Space r e` / `:RemoteEdit` | Remote edit popup: pick a recent remote file or saved host, or type `user@host[:port]:/path` (`<C-l>` prefill, `<C-d>` remove; in trusted `.rs` buffers use `:RemoteEdit`) |
-| | `Space r b` / `:RemoteBrowse` | Remote browse popup: pick a saved host or type `user@host[:port][:/dir]` (`<C-l>` prefill, `<C-d>` remove) |
+| Remote SSH | `Space R e` / `:RemoteEdit` | Remote edit popup: pick a recent remote file or saved host, or type `user@host[:port]:/path` (`<C-l>` prefill, `<C-d>` remove, `<C-/>` all keys) |
+| | `Space R b` / `:RemoteBrowse` | Remote browse popup: pick a saved host or type `user@host[:port][:/dir]` (`<C-l>` prefill, `<C-d>` remove, `<C-/>` all keys) |
+| | `Space R f` / `:RemoteForget` | Forget cached remote elevation passwords |
+| | `Space R c` / `:RemoteCheck` | Check whether the remote file changed since you opened or saved it (also runs by itself on focus, buffer enter and idle; see [docs/REMOTE.md](docs/REMOTE.md)) |
+| | `Space R r` / `:RemoteReload[!]` | Reload the remote file; `!` drops your unsaved edits (one `u` brings them back) |
+| | `Space R d` / `:RemoteDiff` | Diff your buffer against the current remote file in a read-only split (`do` pulls a remote hunk; close the split to end the diff) |
+| | `Space R p` / `:RemoteProfile [host]` | Create or edit a saved SSH profile: alias name, auth (`auto`/`key`/`password`), identity file, jump host, start directory, keyring opt-in. In the remote popups: `<C-e>` edit, `<C-n>` new, `<C-s>` shell on the host |
+| | `:RemoteConnect [host]` / `:RemoteDisconnect [host]` | Log in now (password, one-time code or new host key asked in Neovim's prompt) / close the shared connection. Password hosts also log in by themselves on first use; see [docs/REMOTE.md](docs/REMOTE.md) |
 | | `:RemoteHosts` / `:RemoteHostRemove` | Manage saved SSH connections (`stdpath("state")/remote_hosts.json`, mode `0600`, no passwords stored) |
 | | `:RecentFiles` | Merged local + remote recent files popup (same as `Space f o`; remote list in `stdpath("state")/remote_recent.json`, mode `0600`) |
+| Popups | `<C-/>` / `<F1>` (or `?` / `Space` in Normal mode) | Dynamic, mode-aware popup keymap menu for File Browser, Projects, Recent Files, and Remote SSH popups: lists only the live actions for the current popup & mode and executes the key you press immediately (never auto-opens while typing; disable via `vim.g.rustim_popup_keys = "off"`; skipped on `vim.ui.select` / `vim.ui.input`) |
+| File & remote ops | `<A-c>` / `c`, `<A-n>` / `n`, `<A-d>` / `d` | Inside local File Browser (`Space f e`) and Remote Folder Browser (`Space R b`): New file (trailing `/` creates a folder), New folder, and safe Delete (asks with item count, removes symlinks without touching targets, refuses `..`/`/`/`~`/cwd) |
 
 LSP and Rust keys are buffer-local: they exist only once a language server is attached.
 
@@ -117,14 +125,18 @@ Wherever you see the editor itself, it says rustim:
 
 | Where | Shows |
 |-------|-------|
-| `rustim --version` / `-v` | `rustim v0.3.0`, then `Based on NVIM v0.13.0` and Neovim's build info (`-V1 -v` for more) |
+| `rustim --version` / `-v` | `rustim v0.3.12`, then `Based on NVIM v0.13.0` and Neovim's build info (`-V1 -v` for more) |
 | `rustim --help` | rustim usage, `rustim ssh`, `rustim edit`, then Neovim's options (the same set) |
 | Start (no file) | rustim start screen; `:RustimIntro` opens it again |
 | Terminal title | `file [+] — rustim`; remote files as `[remote] name`, never `user@host` |
 | `:RustimVersion` | the same lines as `rustim --version`, plus platform and config path |
 | `:checkhealth rustim`, `:help rustim` | rustim's own health check and help page |
 
-The version comes from the `VERSION` file in the config folder. Where the name
+Versions count commits: `v0.3.12` is release series 0.3, 12 commits after
+it started. A release archive carries its full version in its `VERSION` file. A
+git checkout's `VERSION` file holds only the series, so it shows `v0.3`;
+rustim never runs git to find out more. `scripts/version.sh` prints the full
+version of a checkout (see [CONTRIBUTING](CONTRIBUTING.md#releases)). Where the name
 is about the engine, it stays Neovim, on purpose: the process is `nvim`,
 `:version` and `:intro` are Neovim's, `has('nvim')` is true, `$NVIM` is set in
 `:terminal`, LSP servers see the client "Neovim", and Neovim's own error
@@ -378,7 +390,7 @@ tmux: add `set -g set-clipboard on` and `set -as terminal-features ',*:RGB'` to 
 ```
 ~/.config/rustim -> ~/myprojects/rustim     (or ~/.config/nvim with --as-default)
 ├── install.sh             installer (links, backups, uninstall; never overwrites)
-├── VERSION                rustim's version (shown by `rustim --version`, :RustimVersion)
+├── VERSION                release series, e.g. 0.3 (release archives: full version, e.g. 0.3.12)
 ├── bin/rustim             launcher: NVIM_APPNAME=rustim, --version/--help, `rustim <sub>` -> bin/rustim-<sub>
 ├── doc/rustim.txt         :help rustim
 ├── docs/                  REMOTE.md (SSH editing), ROADMAP.md
